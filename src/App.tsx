@@ -8,8 +8,20 @@ import {
   Sliders,
   Swords,
 } from 'lucide-react';
-import { CORE_ITEMS, ITEM_MAP } from './data/items.ts';
-import { TANK_ITEMS, TANK_ITEM_MAP } from './data/tankItems.ts';
+import {
+  ALL_DPS_ITEMS,
+  ARTIFACT_DPS_ITEMS,
+  ITEM_MAP,
+  RADIANT_DPS_ITEMS,
+  STANDARD_DPS_ITEMS,
+} from './data/items.ts';
+import {
+  ALL_TANK_ITEMS,
+  ARTIFACT_TANK_ITEMS,
+  RADIANT_TANK_ITEMS,
+  STANDARD_TANK_ITEMS,
+  TANK_ITEM_MAP,
+} from './data/tankItems.ts';
 import { DEFAULT_COMBAT_CONTEXT, SAMPLE_HEROES, SEASON_META } from './data/heroes.ts';
 import { diagnoseBuild, rankAllBuilds } from './engine/optimizer.ts';
 import {
@@ -22,6 +34,8 @@ import {
 import type {
   CombatContext,
   HeroDefinition,
+  ItemPoolMode,
+  ItemTier,
   RankedBuild,
   StarLevel,
 } from './engine/types.ts';
@@ -52,10 +66,24 @@ export function App() {
   const [allowTankDuplicate, setAllowTankDuplicate] = useState<boolean>(false);
   const [customTankBuild, setCustomTankBuild] = useState<RankedTankBuild | null>(null);
 
+  // 装备池模式（普通成装 / 含光明装 / 含奥恩神器 / 全混搭）
+  const [poolMode, setPoolMode] = useState<ItemPoolMode>('standard');
+  const [unlimitedSpecial, setUnlimitedSpecial] = useState<boolean>(false);
+  const [pickerTab, setPickerTab] = useState<ItemTier>('standard');
+
   const [activeSlotKey, setActiveSlotKey] = useState<string>('top1');
   const [showWorkbench, setShowWorkbench] = useState<boolean>(false);
   const [showHeroEditor, setShowHeroEditor] = useState<boolean>(false);
   const [showAllRanks, setShowAllRanks] = useState<boolean>(false);
+
+  const handleSelectPoolMode = (mode: ItemPoolMode) => {
+    setPoolMode(mode);
+    setCustomDpsBuild(null);
+    setCustomTankBuild(null);
+    if (mode === 'radiant') setPickerTab('radiant');
+    else if (mode === 'artifact') setPickerTab('artifact');
+    else if (mode === 'standard') setPickerTab('standard');
+  };
 
   const hero = useMemo(
     () => heroes.find((h) => h.id === selectedHeroId) ?? heroes[0],
@@ -113,7 +141,13 @@ export function App() {
           return copy;
         }
         if (prev.length >= 3) return prev;
-        if (TANK_ITEM_MAP[id]?.unique && prev.includes(id)) return prev;
+        const target = TANK_ITEM_MAP[id];
+        if (target?.unique) {
+          const fam = target.baseItemId ?? target.id;
+          if (prev.some((p) => (TANK_ITEM_MAP[p]?.baseItemId ?? p) === fam && TANK_ITEM_MAP[p]?.unique)) {
+            return prev;
+          }
+        }
         return [...prev, id];
       });
       return;
@@ -128,30 +162,62 @@ export function App() {
         return copy;
       }
       if (prev.length >= 3) return prev;
-      if (ITEM_MAP[id]?.unique && prev.includes(id)) return prev;
+      const target = ITEM_MAP[id];
+      if (target?.unique) {
+        const fam = target.baseItemId ?? target.id;
+        if (prev.some((p) => (ITEM_MAP[p]?.baseItemId ?? p) === fam && ITEM_MAP[p]?.unique)) {
+          return prev;
+        }
+      }
       return [...prev, id];
     });
   };
 
   const dpsOpt = useMemo(() => {
     if (view !== 'detail' || detailMode !== 'dps') return null;
-    return rankAllBuilds(hero, star, CORE_ITEMS, ctx, {
+    return rankAllBuilds(hero, star, ALL_DPS_ITEMS, ctx, {
       lockedItemIds: lockedIds,
       requireSustain,
       allowDuplicateNonUnique: allowDuplicate,
+      poolMode,
+      unlimitedSpecial,
       topN: 15,
     });
-  }, [view, detailMode, hero, star, ctx, lockedIds, requireSustain, allowDuplicate]);
+  }, [
+    view,
+    detailMode,
+    hero,
+    star,
+    ctx,
+    lockedIds,
+    requireSustain,
+    allowDuplicate,
+    poolMode,
+    unlimitedSpecial,
+  ]);
 
   const tankOpt = useMemo(() => {
     if (view !== 'detail' || detailMode !== 'tank') return null;
-    return rankAllTankBuilds(hero, star, TANK_ITEMS, tankCtx, {
+    return rankAllTankBuilds(hero, star, ALL_TANK_ITEMS, tankCtx, {
       lockedItemIds: lockedTankIds,
       requireUtility,
       allowDuplicateNonUnique: allowTankDuplicate,
+      poolMode,
+      unlimitedSpecial,
       topN: 15,
     });
-  }, [view, detailMode, hero, star, tankCtx, lockedTankIds, requireUtility, allowTankDuplicate]);
+  }, [
+    view,
+    detailMode,
+    hero,
+    star,
+    tankCtx,
+    lockedTankIds,
+    requireUtility,
+    allowTankDuplicate,
+    poolMode,
+    unlimitedSpecial,
+  ]);
 
   const fiveLineups = useMemo(() => {
     if (detailMode === 'tank' && tankOpt) {
@@ -276,15 +342,44 @@ export function App() {
     if (!activeLineup) return null;
     if (detailMode === 'tank') {
       const items = activeLineup.itemIds.map((id) => TANK_ITEM_MAP[id]).filter(Boolean);
-      return items.length ? diagnoseTankBuild(hero, star, items, TANK_ITEMS, tankCtx) : null;
+      return items.length
+        ? diagnoseTankBuild(hero, star, items, ALL_TANK_ITEMS, tankCtx, poolMode, unlimitedSpecial)
+        : null;
     }
     const items = activeLineup.itemIds.map((id) => ITEM_MAP[id]).filter(Boolean);
-    return items.length ? diagnoseBuild(hero, star, items, CORE_ITEMS, ctx) : null;
-  }, [activeLineup, detailMode, hero, star, tankCtx, ctx]);
+    return items.length
+      ? diagnoseBuild(hero, star, items, ALL_DPS_ITEMS, ctx, poolMode, unlimitedSpecial)
+      : null;
+  }, [activeLineup, detailMode, hero, star, tankCtx, ctx, poolMode, unlimitedSpecial]);
 
   const isTankMode = detailMode === 'tank';
   const currentLocked = isTankMode ? lockedTankIds : lockedIds;
   const currentDuration = isTankMode ? tankCtx.duration : ctx.duration;
+  const pickerItems = isTankMode
+    ? pickerTab === 'radiant'
+      ? RADIANT_TANK_ITEMS
+      : pickerTab === 'artifact'
+        ? ARTIFACT_TANK_ITEMS
+        : STANDARD_TANK_ITEMS
+    : pickerTab === 'radiant'
+      ? RADIANT_DPS_ITEMS
+      : pickerTab === 'artifact'
+        ? ARTIFACT_DPS_ITEMS
+        : STANDARD_DPS_ITEMS;
+  const poolModeLabel =
+    poolMode === 'standard'
+      ? '普通成装池'
+      : poolMode === 'radiant'
+        ? unlimitedSpecial
+          ? '光明装池（不限件数）'
+          : '含至多1件光明装'
+        : poolMode === 'artifact'
+          ? unlimitedSpecial
+            ? '奥恩神器池（不限件数）'
+            : '含至多1件奥恩神器'
+          : unlimitedSpecial
+            ? '全装混搭（不限件数）'
+            : '全装混搭（至多1光明+1神器）';
   const totalEvaluated = isTankMode
     ? (tankOpt?.totalEvaluated ?? 0)
     : (dpsOpt?.totalEvaluated ?? 0);
@@ -430,6 +525,26 @@ export function App() {
             </div>
 
             <div className="detail-controls">
+              <div className="segmented" role="group" aria-label="装备池筛选">
+                {(
+                  [
+                    ['standard', '普通成装'],
+                    ['radiant', '含光明装'],
+                    ['artifact', '含奥恩神器'],
+                    ['all', '全装混搭'],
+                  ] as const
+                ).map(([modeKey, label]) => (
+                  <button
+                    key={modeKey}
+                    type="button"
+                    className={`segmented-item ${poolMode === modeKey ? 'is-active' : ''}`}
+                    onClick={() => handleSelectPoolMode(modeKey)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
               {isTankMode ? (
                 <div className="segmented" role="group" aria-label="敌方伤害构成">
                   <button
@@ -554,30 +669,73 @@ export function App() {
                   })}
                 </div>
 
+                <div className="tab-strip equip-picker-tabs" role="tablist" aria-label="装备品阶分类">
+                  {(
+                    [
+                      [
+                        'standard',
+                        '普通成装',
+                        isTankMode ? STANDARD_TANK_ITEMS.length : STANDARD_DPS_ITEMS.length,
+                      ],
+                      [
+                        'radiant',
+                        '光明武器',
+                        isTankMode ? RADIANT_TANK_ITEMS.length : RADIANT_DPS_ITEMS.length,
+                      ],
+                      [
+                        'artifact',
+                        '奥恩神器',
+                        isTankMode ? ARTIFACT_TANK_ITEMS.length : ARTIFACT_DPS_ITEMS.length,
+                      ],
+                    ] as const
+                  ).map(([tierKey, label, count]) => (
+                    <button
+                      key={tierKey}
+                      type="button"
+                      role="tab"
+                      aria-selected={pickerTab === tierKey}
+                      className={`tab-btn ${pickerTab === tierKey ? 'is-active' : ''}`}
+                      onClick={() => setPickerTab(tierKey)}
+                    >
+                      {label}
+                      <span className="tab-count tabular">{count}</span>
+                    </button>
+                  ))}
+                </div>
+
                 <div className="equip-grid">
-                  {(isTankMode ? TANK_ITEMS : CORE_ITEMS).map((item) => {
+                  {pickerItems.map((item) => {
                     const isSelected = currentLocked.includes(item.id);
+                    const tierClass = item.tier !== 'standard' ? `is-${item.tier}` : '';
                     return (
                       <button
                         key={item.id}
                         type="button"
-                        className={`equip-cell ${isSelected ? 'is-selected' : ''}`}
+                        className={`equip-cell ${tierClass} ${isSelected ? 'is-selected' : ''}`}
                         onClick={() => toggleLockItem(item.id)}
                         title={`${item.name}（${item.recipe}）：${item.summary}`}
                       >
-                        {item.iconUrl ? (
-                          <img
-                            src={item.iconUrl}
-                            alt={item.shortName}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                          />
-                        ) : (
-                          <span
-                            className="item-token-dot"
-                            style={{ backgroundColor: item.color }}
-                          />
-                        )}
+                        <span className="equip-cell-icon">
+                          {item.iconUrl ? (
+                            <img
+                              src={item.iconUrl}
+                              alt={item.shortName}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <span
+                              className="item-token-dot"
+                              style={{ backgroundColor: item.color }}
+                            />
+                          )}
+                          {item.tier === 'radiant' && (
+                            <span className="item-tier-pip is-radiant">光</span>
+                          )}
+                          {item.tier === 'artifact' && (
+                            <span className="item-tier-pip is-artifact">神</span>
+                          )}
+                        </span>
                         <span>{item.shortName}</span>
                       </button>
                     );
@@ -622,6 +780,19 @@ export function App() {
                       >
                         允许重复肉装 · {allowTankDuplicate ? '开' : '关'}
                       </button>
+                      {poolMode !== 'standard' && (
+                        <button
+                          type="button"
+                          className={`switch-item ${unlimitedSpecial ? 'is-on' : ''}`}
+                          onClick={() => {
+                            setUnlimitedSpecial((v) => !v);
+                            setCustomTankBuild(null);
+                          }}
+                          title="默认贴合真实对局（至多 1 件光明装 / 1 件奥恩神器），开启后可演算 3 光明或 3 神器娱乐极限"
+                        >
+                          不限光明/神器件数 · {unlimitedSpecial ? '开' : '关'}
+                        </button>
+                      )}
                     </div>
 
                     <div className="sliders-grid tabular">
@@ -795,6 +966,19 @@ export function App() {
                       >
                         珠光莲花 · {ctx.hasJeweledLotus ? '开' : '关'}
                       </button>
+                      {poolMode !== 'standard' && (
+                        <button
+                          type="button"
+                          className={`switch-item ${unlimitedSpecial ? 'is-on' : ''}`}
+                          onClick={() => {
+                            setUnlimitedSpecial((v) => !v);
+                            setCustomDpsBuild(null);
+                          }}
+                          title="默认贴合真实对局（至多 1 件光明装 / 1 件奥恩神器），开启后可演算 3 光明或 3 神器娱乐极限"
+                        >
+                          不限光明/神器件数 · {unlimitedSpecial ? '开' : '关'}
+                        </button>
+                      )}
                     </div>
 
                     <div className="sliders-grid tabular">
@@ -1041,8 +1225,8 @@ export function App() {
                 </h2>
                 <p className="stage-verdict-sub">
                   {isTankMode
-                    ? `${tankCtx.attackersCount} 人集火 · ${Math.round(tankCtx.physicalShare * 100)}% 物理 / ${Math.round((1 - tankCtx.physicalShare) * 100)}% 魔法 · 划过曲线查看任意秒存活差距`
-                    : `${ctx.duration} 秒木桩 · 目标双抗 ${ctx.targetArmor} · 目标血量 ${ctx.targetHP} · 划过曲线查看任意秒反超节点`}
+                    ? `${poolModeLabel} · ${tankCtx.attackersCount} 人集火 · ${Math.round(tankCtx.physicalShare * 100)}% 物理 / ${Math.round((1 - tankCtx.physicalShare) * 100)}% 魔法 · 划过曲线查看任意秒存活差距`
+                    : `${poolModeLabel} · ${ctx.duration} 秒木桩 · 目标双抗 ${ctx.targetArmor} · 目标血量 ${ctx.targetHP} · 划过曲线查看任意秒反超节点`}
                 </p>
               </div>
 

@@ -4,6 +4,10 @@ export type HeroArchetype = 'ad_as' | 'ap_caster' | 'hybrid_burst' | 'tank';
 
 export type StarLevel = 1 | 2 | 3;
 
+export type ItemTier = 'standard' | 'radiant' | 'artifact';
+
+export type ItemPoolMode = 'standard' | 'radiant' | 'artifact' | 'all';
+
 export interface SkillBuff {
   /** 技能附带的持续攻速加成（如 0.45 = +45% 攻速） */
   bonusAS?: number;
@@ -117,12 +121,64 @@ export interface ItemEffects {
   burnPercentPerSec?: number;
   /** 灼烧触发方式 */
   burnTrigger?: 'any' | 'skill';
+
+  // ---- S18 进阶成装 / 光明武器 / 奥恩神器专属机制 ----
+  /** 每秒叠加攻速（如水银 0.03、光明水银 0.06、光明羊刀 0.16） */
+  asPerSec?: number;
+  /** 每秒额外自然法力回复（如光明蓝霸符、魔蕴等） */
+  manaPerSec?: number;
+  /** 每次普攻叠加攻击力%（如海妖 0.04、泰坦 0.02） */
+  adPercentPerAttack?: number;
+  /** 每次普攻叠加法强（如泰坦 2、光明泰坦 4） */
+  apPerAttack?: number;
+  /** 普攻叠层上限（海妖 15、泰坦 25） */
+  maxAttackStacks?: number;
+  /** 叠满层数后额外攻速%（海妖 +0.15、光明海妖 +0.30） */
+  fullStackBonusAS?: number;
+  /** 叠满层数后额外增伤%（泰坦 +0.10、光明泰坦 +0.20） */
+  fullStackBonusAmp?: number;
+  /** 烁刃：每第 3 次攻击额外叠加 AD% 与 AP */
+  every3rdAttackADPercent?: number;
+  every3rdAttackAP?: number;
+  /** 光明蓝霸符：从所有来源额外获得物理与法术加成倍率（如 0.20） */
+  allStatsAmpRatio?: number;
+  /** 魔蕴：首次施放技能后在指定秒数内持续回复总法力值 */
+  manazaneManaTotal?: number;
+  manazaneDuration?: number;
+  /** 黎明核心：初始最大法力缩减 + 后续每次施法按比例缩减最大法力（最低10） */
+  dawncoreFlatReduce?: number;
+  dawncoreCastReduceRatio?: number;
+  /** 枯萎珠宝：每次魔法伤害削减目标固定魔抗，目标魔抗归0时返还法力 */
+  blightingMRShredPerHit?: number;
+  blightingZeroMRMana?: number;
+  /** 巫妖之祸：每次施法后下一次普攻附带固定魔法伤害 */
+  spellbladeDamage?: number;
+  /** 智慧末刃：每次普攻附带额外魔法伤害 */
+  onHitMagicDamage?: number;
+  /** 奥恩斯塔缇克电刃：每第 3 次普攻对多目标造成基础+AP倍率魔法伤害 */
+  every3rdAttackMagicBase?: number;
+  every3rdAttackMagicAPRatio?: number;
+  every3rdAttackTargets?: number;
+  /** 巨型九头蛇 / 恶火小斧：普攻附带自身最大生命值与AD比例的物理伤害 */
+  onHitMaxHpPhysRatio?: number;
+  onHitADPhysRatio?: number;
+  /** 金币收集者：低血量斩杀阈值（如 0.12 = 低于12%直接处决） */
+  executeThreshold?: number;
+  /** 密银黎明：强制锁定攻击速度（如 1.0） */
+  lockAS?: number;
+  /** 飞升护符：战斗达到指定秒数后获得高额增伤 */
+  ascensionTime?: number;
+  ascensionBonusAmp?: number;
 }
 
 export interface ItemDefinition {
   id: string;
   name: string;
   shortName: string;
+  /** 装备品阶：普通成装 / 光明装 / 奥恩神器 */
+  tier: ItemTier;
+  /** 若为光明装，指向对应的基础普通装备 ID */
+  baseItemId?: string;
   /** 合成散件说明 */
   recipe: string;
   /** 颜色标识（用于兜底徽章与边框点缀） */

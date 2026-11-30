@@ -492,12 +492,54 @@ select {
   white-space: nowrap;
 }
 
+.item-token-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .item-token-img {
   border-radius: 5px;
   object-fit: cover;
   border: 1px solid rgba(255, 255, 255, 0.16);
   display: block;
   flex-shrink: 0;
+}
+
+.item-token.is-radiant .item-token-img {
+  border: 1.5px solid #f2d28b;
+}
+
+.item-token.is-artifact .item-token-img {
+  border: 1.5px solid #e07b42;
+}
+
+.item-tier-pip {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 2px;
+  border-radius: 3px;
+  font-size: 9px;
+  line-height: 13px;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+  border: 1px solid var(--bg-canvas);
+}
+
+.item-tier-pip.is-radiant {
+  background: #f2d28b;
+  color: #0b0e13;
+}
+
+.item-tier-pip.is-artifact {
+  background: #e07b42;
+  color: #0b0e13;
 }
 
 .item-token--sm .item-token-img {
@@ -519,6 +561,16 @@ select {
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-secondary);
+}
+
+.item-token.is-radiant .item-token-label {
+  color: var(--gold-bright);
+  font-weight: 600;
+}
+
+.item-token.is-artifact .item-token-label {
+  color: #f2a979;
+  font-weight: 600;
 }
 
 .item-token--lg .item-token-label {
@@ -718,10 +770,18 @@ select {
   cursor: pointer;
 }
 
+.equip-picker-tabs {
+  margin-bottom: 10px;
+  width: 100%;
+}
+
 .equip-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
+  max-height: 272px;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
 .equip-cell {
@@ -739,6 +799,16 @@ select {
   transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out), color 150ms var(--ease-out);
 }
 
+.equip-cell.is-radiant {
+  border-color: rgba(242, 210, 139, 0.28);
+  color: var(--gold-bright);
+}
+
+.equip-cell.is-artifact {
+  border-color: rgba(224, 123, 66, 0.3);
+  color: #f2a979;
+}
+
 .equip-cell:hover {
   border-color: var(--line-strong);
   color: var(--text-primary);
@@ -750,11 +820,27 @@ select {
   color: var(--gold-bright);
 }
 
+.equip-cell-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .equip-cell img {
   width: 28px;
   height: 28px;
   border-radius: 5px;
   object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.equip-cell.is-radiant img {
+  border-color: #f2d28b;
+}
+
+.equip-cell.is-artifact img {
+  border-color: #e07b42;
 }
 
 .switch-row {

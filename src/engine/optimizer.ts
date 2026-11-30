@@ -4,6 +4,7 @@ import type {
   CombatContext,
   HeroDefinition,
   ItemDefinition,
+  ItemPoolMode,
   MultiplierDimension,
   RankedBuild,
   StarLevel,
@@ -12,10 +13,14 @@ import type {
 export interface OptimizeOptions {
   /** 已锁定在格子里的装备 ID（0~3 个） */
   lockedItemIds: string[];
-  /** 是否要求至少包含 1 件续航装（科技枪/正义/饮血） */
+  /** 是否要求至少包含 1 件续航装（科技枪/正义/饮血/死舞/智慧末刃） */
   requireSustain: boolean;
   /** 是否允许同件非唯一装备重复佩戴（如双羊刀/双大帽） */
   allowDuplicateNonUnique: boolean;
+  /** 装备池模式（普通 / 含光明 / 含奥恩 / 全混搭） */
+  poolMode?: ItemPoolMode;
+  /** 是否不限制光明/神器件数（默认关闭，贴合实战最多 1 光明 / 1 神器） */
+  unlimitedSpecial?: boolean;
   /** 返回前 N 名 */
   topN?: number;
 }
@@ -33,22 +38,70 @@ function comboKey(itemIds: string[]): string {
   return [...itemIds].sort().join('|');
 }
 
+function resolveTierQuotas(
+  poolMode: ItemPoolMode,
+  unlimitedSpecial: boolean,
+  lockedItems: ItemDefinition[]
+): { maxRadiant: number; maxArtifact: number } {
+  let lockedRad = 0;
+  let lockedArt = 0;
+  for (const it of lockedItems) {
+    if (it.tier === 'radiant') lockedRad++;
+    else if (it.tier === 'artifact') lockedArt++;
+  }
+
+  if (unlimitedSpecial) {
+    return {
+      maxRadiant: poolMode === 'radiant' || poolMode === 'all' ? 3 : lockedRad,
+      maxArtifact: poolMode === 'artifact' || poolMode === 'all' ? 3 : lockedArt,
+    };
+  }
+
+  const baseRad = poolMode === 'radiant' || poolMode === 'all' ? 1 : 0;
+  const baseArt = poolMode === 'artifact' || poolMode === 'all' ? 1 : 0;
+  return {
+    maxRadiant: Math.max(baseRad, lockedRad),
+    maxArtifact: Math.max(baseArt, lockedArt),
+  };
+}
+
 /**
- * 判断三件装备组合是否合法（尊重唯一装备限制与重复开关）
+ * 判断三件装备组合是否合法（尊重唯一装备限制、同族唯一光明/普通互斥、重复开关及品阶上限）
  */
 function isValidCombo(
   combo: ItemDefinition[],
-  allowDuplicateNonUnique: boolean
+  allowDuplicateNonUnique: boolean,
+  maxRadiant = 3,
+  maxArtifact = 3
 ): boolean {
-  const counts = new Map<string, number>();
-  for (const item of combo) {
-    const next = (counts.get(item.id) ?? 0) + 1;
+  let radCount = 0;
+  let artCount = 0;
+  const idCounts = new Map<string, number>();
+  const uniqueFamilies = new Set<string>();
+
+  for (let i = 0; i < combo.length; i++) {
+    const item = combo[i];
+    if (item.tier === 'radiant') {
+      radCount++;
+      if (radCount > maxRadiant) return false;
+    } else if (item.tier === 'artifact') {
+      artCount++;
+      if (artCount > maxArtifact) return false;
+    }
+
+    if (item.unique) {
+      const fam = item.baseItemId ?? item.id;
+      if (uniqueFamilies.has(fam)) return false;
+      uniqueFamilies.add(fam);
+    }
+
+    const next = (idCounts.get(item.id) ?? 0) + 1;
     if (next > 1) {
       if (item.unique || !allowDuplicateNonUnique) {
         return false;
       }
     }
-    counts.set(item.id, next);
+    idCounts.set(item.id, next);
   }
   return true;
 }
@@ -71,6 +124,8 @@ export function rankAllBuilds(
 } {
   const t0 = performance.now();
   const itemMap = new Map(allItems.map((i) => [i.id, i]));
+  const poolMode: ItemPoolMode = options.poolMode ?? 'standard';
+  const unlimitedSpecial = Boolean(options.unlimitedSpecial);
 
   // 计算默认热门出装作为基准线
   const popularItems = hero.popularBuildIds
@@ -83,45 +138,81 @@ export function rankAllBuilds(
     .map((id) => itemMap.get(id))
     .filter((i): i is ItemDefinition => Boolean(i));
 
+  const { maxRadiant, maxArtifact } = resolveTierQuotas(
+    poolMode,
+    unlimitedSpecial,
+    lockedItems
+  );
+
+  // 仅保留当前池子允许参与填充的候选装备（若普通模式则排除光明/神器，加速遍历）
+  let lockedRad = 0;
+  let lockedArt = 0;
+  for (const it of lockedItems) {
+    if (it.tier === 'radiant') lockedRad++;
+    else if (it.tier === 'artifact') lockedArt++;
+  }
+  const canAddRadiant = lockedRad < maxRadiant;
+  const canAddArtifact = lockedArt < maxArtifact;
+
+  const fillableItems = allItems.filter((it) => {
+    if (it.tier === 'radiant') return canAddRadiant;
+    if (it.tier === 'artifact') return canAddArtifact;
+    return true;
+  });
+
   const slotsLeft = 3 - lockedItems.length;
   const candidateCombos: [ItemDefinition, ItemDefinition, ItemDefinition][] = [];
 
   if (slotsLeft === 0) {
     candidateCombos.push([lockedItems[0], lockedItems[1], lockedItems[2]]);
   } else if (slotsLeft === 1) {
-    for (let i = 0; i < allItems.length; i++) {
+    for (let i = 0; i < fillableItems.length; i++) {
       const combo: [ItemDefinition, ItemDefinition, ItemDefinition] = [
         lockedItems[0],
         lockedItems[1],
-        allItems[i],
+        fillableItems[i],
       ];
-      if (isValidCombo(combo, options.allowDuplicateNonUnique)) {
+      if (isValidCombo(combo, options.allowDuplicateNonUnique, maxRadiant, maxArtifact)) {
         candidateCombos.push(combo);
       }
     }
   } else if (slotsLeft === 2) {
-    for (let i = 0; i < allItems.length; i++) {
-      for (let j = i; j < allItems.length; j++) {
-        const combo: [ItemDefinition, ItemDefinition, ItemDefinition] = [
-          lockedItems[0],
-          allItems[i],
-          allItems[j],
-        ];
-        if (isValidCombo(combo, options.allowDuplicateNonUnique)) {
+    for (let i = 0; i < fillableItems.length; i++) {
+      const a = fillableItems[i];
+      const radA = lockedRad + (a.tier === 'radiant' ? 1 : 0);
+      const artA = lockedArt + (a.tier === 'artifact' ? 1 : 0);
+      if (radA > maxRadiant || artA > maxArtifact) continue;
+
+      for (let j = i; j < fillableItems.length; j++) {
+        const b = fillableItems[j];
+        if (radA + (b.tier === 'radiant' ? 1 : 0) > maxRadiant) continue;
+        if (artA + (b.tier === 'artifact' ? 1 : 0) > maxArtifact) continue;
+
+        const combo: [ItemDefinition, ItemDefinition, ItemDefinition] = [lockedItems[0], a, b];
+        if (isValidCombo(combo, options.allowDuplicateNonUnique, maxRadiant, maxArtifact)) {
           candidateCombos.push(combo);
         }
       }
     }
   } else {
-    for (let i = 0; i < allItems.length; i++) {
-      for (let j = i; j < allItems.length; j++) {
-        for (let k = j; k < allItems.length; k++) {
-          const combo: [ItemDefinition, ItemDefinition, ItemDefinition] = [
-            allItems[i],
-            allItems[j],
-            allItems[k],
-          ];
-          if (isValidCombo(combo, options.allowDuplicateNonUnique)) {
+    for (let i = 0; i < fillableItems.length; i++) {
+      const a = fillableItems[i];
+      const radA = a.tier === 'radiant' ? 1 : 0;
+      const artA = a.tier === 'artifact' ? 1 : 0;
+
+      for (let j = i; j < fillableItems.length; j++) {
+        const b = fillableItems[j];
+        const radAB = radA + (b.tier === 'radiant' ? 1 : 0);
+        const artAB = artA + (b.tier === 'artifact' ? 1 : 0);
+        if (radAB > maxRadiant || artAB > maxArtifact) continue;
+
+        for (let k = j; k < fillableItems.length; k++) {
+          const c = fillableItems[k];
+          if (radAB + (c.tier === 'radiant' ? 1 : 0) > maxRadiant) continue;
+          if (artAB + (c.tier === 'artifact' ? 1 : 0) > maxArtifact) continue;
+
+          const combo: [ItemDefinition, ItemDefinition, ItemDefinition] = [a, b, c];
+          if (isValidCombo(combo, options.allowDuplicateNonUnique, maxRadiant, maxArtifact)) {
             candidateCombos.push(combo);
           }
         }
@@ -207,35 +298,24 @@ export function rankAllBuilds(
   };
 
   // 1. 常规热门出装（必留锚点）
-  tryPush(
-    'popular',
-    '常规热门',
-    '全网主流作业基准',
-    '#38bdf8',
-    popularBuild,
-    true
-  );
+  tryPush('popular', '常规热门', '全网主流作业基准', '#38bdf8', popularBuild, true);
 
   // 2. 理论巅峰神装（TOP 1）
+  const topSubtitle =
+    poolMode === 'radiant'
+      ? '含光明武器伤害天花板'
+      : poolMode === 'artifact'
+        ? '含奥恩神器伤害天花板'
+        : poolMode === 'all'
+          ? '全装混搭伤害天花板'
+          : `${ctx.duration}秒伤害天花板`;
+
   if (scored.length > 0) {
     const top1Key = comboKey(scored[0].combo.map((i) => i.id));
     if (!usedKeys.has(top1Key)) {
-      tryPush(
-        'top1',
-        '理论巅峰',
-        `${ctx.duration}秒伤害天花板`,
-        '#f5c86b',
-        topBuilds[0]
-      );
+      tryPush('top1', '理论巅峰', topSubtitle, '#f5c86b', topBuilds[0]);
     } else if (scored.length > 1) {
-      // 如果热门本身就是 TOP 1，展示紧咬其后的第 2 名
-      tryPush(
-        'top1',
-        '最强紧咬',
-        '仅次于热门的极限方案',
-        '#f5c86b',
-        topBuilds[1]
-      );
+      tryPush('top1', '最强紧咬', '仅次于热门的极限方案', '#f5c86b', topBuilds[1]);
     }
   }
 
@@ -256,7 +336,7 @@ export function rankAllBuilds(
     );
   }
 
-  // 4. 实战续航最优（含科技枪/正义，且不重复）
+  // 4. 实战续航最优（含吸血/续航装，且不重复）
   const sustainIdx = scored.findIndex(
     (entry) =>
       entry.combo.some((i) => i.isSustain) &&
@@ -272,35 +352,54 @@ export function rankAllBuilds(
     );
   }
 
-  // 5. 过渡/稍次平替档（挑选大约落在总伤 82%~93% 区间且装备不完全重合的参考组合，方便看“差一点的出装差多少”）
-  const targetLow = topDamage * 0.82;
-  const targetHigh = topDamage * 0.93;
-  let altIdx = scored.findIndex(
-    (entry) =>
-      entry.result.totalDamage <= targetHigh &&
-      entry.result.totalDamage >= targetLow &&
-      !usedKeys.has(comboKey(entry.combo.map((i) => i.id)))
-  );
-  if (altIdx < 0) {
-    // 若锁槽位导致区间内没有，取靠后的未选方案做梯度对照
-    for (let i = Math.min(scored.length - 1, 6); i >= 0; i--) {
-      if (!usedKeys.has(comboKey(scored[i].combo.map((it) => it.id)))) {
-        altIdx = i;
-        break;
-      }
+  // 5. 若开启了光明/奥恩池，优先给出「纯普通最优」做提升锚点；否则给「平替对照」
+  let pushedSlot5 = false;
+  if (poolMode !== 'standard' && lockedRad === 0 && lockedArt === 0) {
+    const stdIdx = scored.findIndex(
+      (entry) =>
+        entry.combo.every((i) => i.tier === 'standard') &&
+        !usedKeys.has(comboKey(entry.combo.map((i) => i.id)))
+    );
+    if (stdIdx >= 0) {
+      pushedSlot5 = tryPush(
+        'alt',
+        '纯普通最优',
+        '无光明/神器时的上限对照',
+        '#c084fc',
+        toRanked(scored[stdIdx].combo, stdIdx + 1)
+      );
     }
   }
-  if (altIdx >= 0) {
-    tryPush(
-      'alt',
-      '平替对照',
-      '散件不胡时的备选档',
-      '#c084fc',
-      toRanked(scored[altIdx].combo, altIdx + 1)
+
+  if (!pushedSlot5) {
+    const targetLow = topDamage * 0.82;
+    const targetHigh = topDamage * 0.93;
+    let altIdx = scored.findIndex(
+      (entry) =>
+        entry.result.totalDamage <= targetHigh &&
+        entry.result.totalDamage >= targetLow &&
+        !usedKeys.has(comboKey(entry.combo.map((i) => i.id)))
     );
+    if (altIdx < 0) {
+      for (let i = Math.min(scored.length - 1, 6); i >= 0; i--) {
+        if (!usedKeys.has(comboKey(scored[i].combo.map((it) => it.id)))) {
+          altIdx = i;
+          break;
+        }
+      }
+    }
+    if (altIdx >= 0) {
+      tryPush(
+        'alt',
+        '平替对照',
+        '散件不胡时的备选档',
+        '#c084fc',
+        toRanked(scored[altIdx].combo, altIdx + 1)
+      );
+    }
   }
 
-  // 兜底补齐到 5 套（若前面有未命中的槽位）
+  // 兜底补齐到 5 套
   const fallbackColors = ['#f5c86b', '#fb7185', '#34d399', '#c084fc', '#fb923c'];
   for (let i = 0; i < scored.length && featuredBuilds.length < 5; i++) {
     const k = comboKey(scored[i].combo.map((it) => it.id));
@@ -332,7 +431,9 @@ export function diagnoseBuild(
   star: StarLevel,
   items: ItemDefinition[],
   allItems: ItemDefinition[],
-  ctx: CombatContext
+  ctx: CombatContext,
+  poolMode: ItemPoolMode = 'standard',
+  unlimitedSpecial = false
 ): BuildDiagnosis {
   const sim = simulateCombat(hero, star, items, ctx, false);
   const stats = sim.finalStats;
@@ -366,7 +467,9 @@ export function diagnoseBuild(
     {
       key: 'power',
       label: isADHero ? '攻击力乘区' : '法术强度乘区',
-      valueDisplay: isADHero ? `${stats.effectiveAD} AD (${Math.round(adRatio * 100)}%)` : `${stats.effectiveAP} AP`,
+      valueDisplay: isADHero
+        ? `${stats.effectiveAD} AD (${Math.round(adRatio * 100)}%)`
+        : `${stats.effectiveAP} AP`,
       saturation: primaryPowerSat,
       status: statusOf(primaryPowerSat),
       tip:
@@ -386,7 +489,7 @@ export function diagnoseBuild(
         stats.peakAS >= 4.8
           ? '已逼近 5.0 攻速上限，额外攻速严重溢出！'
           : asSat <= 32
-            ? '启动与平A/回蓝频率偏慢，补羊刀/红霸符/回蓝装提升大'
+            ? '启动与平A/回蓝频率偏慢，补羊刀/红霸符/回蓝装或魔蕴提升大'
             : '攻速与回蓝节奏顺畅',
     },
     {
@@ -419,7 +522,7 @@ export function diagnoseBuild(
       key: 'pen',
       label: isADHero ? '物理破甲穿透' : '法术减抗穿透',
       valueDisplay: penActive
-        ? `已击碎 30%（剩余 ${relevantRes}）`
+        ? `已削抗（剩余 ${relevantRes}）`
         : `未破抗（目标 ${relevantRes}）`,
       saturation: penSat,
       status: penActive ? 'balanced' : relevantRes >= 80 ? 'low' : 'balanced',
@@ -430,6 +533,8 @@ export function diagnoseBuild(
           : '当前目标抗性较低，不急着补穿透装',
     },
   ];
+
+  const { maxRadiant, maxArtifact } = resolveTierQuotas(poolMode, unlimitedSpecial, items);
 
   let bestSwap: {
     removeName: string;
@@ -442,9 +547,10 @@ export function diagnoseBuild(
       if (candidate.id === items[slot].id) continue;
       const nextCombo = [...items];
       nextCombo[slot] = candidate;
-      if (!isValidCombo(nextCombo, true)) continue;
+      if (!isValidCombo(nextCombo, true, maxRadiant, maxArtifact)) continue;
       const candidateSim = simulateCombat(hero, star, nextCombo, ctx, false);
-      const gain = ((candidateSim.totalDamage - sim.totalDamage) / Math.max(1, sim.totalDamage)) * 100;
+      const gain =
+        ((candidateSim.totalDamage - sim.totalDamage) / Math.max(1, sim.totalDamage)) * 100;
       if (gain > 1.5 && (!bestSwap || gain > bestSwap.gainPercent)) {
         bestSwap = {
           removeName: items[slot].shortName,
@@ -472,7 +578,9 @@ export function diagnoseBuild(
     );
   }
   if (stats.omnivamp <= 0) {
-    advice.push('当前为纯输出极限装（0% 全能吸血），实战中若易被 AOE 波及可参考绿色「实战续航」曲线。');
+    advice.push(
+      '当前为纯输出极限装（0% 全能吸血），实战中若易被 AOE 波及可参考绿色「实战续航」曲线。'
+    );
   }
 
   const headline = bestSwap

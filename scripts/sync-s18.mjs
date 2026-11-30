@@ -265,45 +265,141 @@ async function main() {
     };
   });
 
-  // 匹配核心输出装 + 12 件核心肉装官方图标
+  // 匹配核心普通成装 + 光明装(type=3) + 奥恩神器(type=6/7) 官方高清图标
+  const equipIconByTypeAndName = new Map();
   const equipIconByName = new Map();
   for (const e of equipJson.data) {
-    if (e.type === '2' && e.name && e.imagePath) {
-      equipIconByName.set(e.name, e.imagePath);
+    if (!e.name || !e.imagePath) continue;
+    const t = String(e.type ?? '');
+    if (['2', '3', '6', '7'].includes(t)) {
+      equipIconByTypeAndName.set(`${t}:${e.name}`, e.imagePath);
+      if (!equipIconByName.has(e.name)) {
+        equipIconByName.set(e.name, e.imagePath);
+      }
     }
   }
 
+  const pickIcon = (type, ...names) => {
+    for (const name of names) {
+      const hit = equipIconByTypeAndName.get(`${type}:${name}`);
+      if (hit) return hit;
+    }
+    for (const name of names) {
+      const hit = equipIconByName.get(name);
+      if (hit) return hit;
+    }
+    return '';
+  };
+
   const equipIconMap = {
-    // 输出装
-    guinsoo: equipIconByName.get('鬼索的狂暴之刃') || '',
-    infinity_edge: equipIconByName.get('无尽之刃') || '',
-    last_whisper: equipIconByName.get('最后的轻语') || '',
-    giant_slayer: equipIconByName.get('巨人杀手') || '',
-    guardbreaker: equipIconByName.get('强袭者的链枷') || equipIconByName.get('破防者') || '',
-    deathblade: equipIconByName.get('死亡之刃') || equipIconByName.get('锐利之刃') || '',
-    red_buff: equipIconByName.get('红霸符') || '',
-    shojin: equipIconByName.get('朔极之矛') || '',
-    blue_buff: equipIconByName.get('蓝霸符') || '',
-    jeweled_gauntlet: equipIconByName.get('珠光护手') || '',
-    rabadon: equipIconByName.get('灭世者的死亡之帽') || '',
-    archangel: equipIconByName.get('大天使之杖') || '',
-    nashor: equipIconByName.get('纳什之牙') || '',
-    statikk: equipIconByName.get('虚空之杖') || equipIconByName.get('斯塔缇克电刃') || '',
-    gunblade: equipIconByName.get('海克斯科技枪刃') || '',
-    hoj: equipIconByName.get('正义之手') || '',
-    // 坦克肉装 / 前排功能装
-    warmogs: equipIconByName.get('狂徒铠甲') || '',
-    gargoyle: equipIconByName.get('石像鬼石板甲') || '',
-    bramble: equipIconByName.get('棘刺背心') || '',
-    dragon_claw: equipIconByName.get('巨龙之爪') || '',
-    steadfast: equipIconByName.get('坚定之心') || '',
-    spirit_visage: equipIconByName.get('振奋盔甲') || '',
-    crownguard: equipIconByName.get('冕卫') || '',
-    protectors_vow: equipIconByName.get('圣盾使的誓约') || '',
-    adaptive_helm: equipIconByName.get('适应性头盔') || '',
-    sunfire: equipIconByName.get('日炎斗篷') || '',
-    evenshroud: equipIconByName.get('薄暮法袍') || '',
-    ionic_spark: equipIconByName.get('离子火花') || '',
+    // ---- 普通输出装 ----
+    guinsoo: pickIcon('2', '鬼索的狂暴之刃'),
+    infinity_edge: pickIcon('2', '无尽之刃'),
+    last_whisper: pickIcon('2', '最后的轻语'),
+    giant_slayer: pickIcon('2', '巨人杀手'),
+    guardbreaker: pickIcon('2', '强袭者的链枷', '破防者'),
+    deathblade: pickIcon('2', '死亡之刃', '锐利之刃'),
+    red_buff: pickIcon('2', '红霸符'),
+    shojin: pickIcon('2', '朔极之矛'),
+    blue_buff: pickIcon('2', '蓝霸符'),
+    jeweled_gauntlet: pickIcon('2', '珠光护手'),
+    rabadon: pickIcon('2', '灭世者的死亡之帽'),
+    archangel: pickIcon('2', '大天使之杖'),
+    nashor: pickIcon('2', '纳什之牙'),
+    statikk: pickIcon('2', '虚空之杖', '斯塔缇克电刃'),
+    gunblade: pickIcon('2', '海克斯科技枪刃'),
+    hoj: pickIcon('2', '正义之手'),
+    kraken_fury: pickIcon('2', '海妖之怒'),
+    bloodthirster: pickIcon('2', '饮血剑'),
+    titans_resolve: pickIcon('2', '泰坦的坚决'),
+    morellonomicon: pickIcon('2', '莫雷洛秘典'),
+    quicksilver: pickIcon('2', '水银'),
+    steraks: pickIcon('2', '斯特拉克的挑战护手'),
+    edge_of_night: pickIcon('2', '夜之锋刃'),
+
+    // ---- 普通坦克肉装 ----
+    warmogs: pickIcon('2', '狂徒铠甲'),
+    gargoyle: pickIcon('2', '石像鬼石板甲'),
+    bramble: pickIcon('2', '棘刺背心'),
+    dragon_claw: pickIcon('2', '巨龙之爪'),
+    steadfast: pickIcon('2', '坚定之心'),
+    spirit_visage: pickIcon('2', '振奋盔甲'),
+    crownguard: pickIcon('2', '冕卫'),
+    protectors_vow: pickIcon('2', '圣盾使的誓约'),
+    adaptive_helm: pickIcon('2', '适应性头盔'),
+    sunfire: pickIcon('2', '日炎斗篷'),
+    evenshroud: pickIcon('2', '薄暮法袍'),
+    ionic_spark: pickIcon('2', '离子火花'),
+
+    // ---- 光明输出装 (Type 3) ----
+    rad_guinsoo: pickIcon('3', '光明版鬼索的狂暴之刃'),
+    rad_infinity_edge: pickIcon('3', '光明版无尽之刃'),
+    rad_last_whisper: pickIcon('3', '光明版最后的轻语'),
+    rad_giant_slayer: pickIcon('3', '光明版巨人杀手'),
+    rad_guardbreaker: pickIcon('3', '光明版强袭者的链枷'),
+    rad_deathblade: pickIcon('3', '光明版死亡之刃'),
+    rad_red_buff: pickIcon('3', '光明版红霸符'),
+    rad_shojin: pickIcon('3', '光明版朔极之矛'),
+    rad_blue_buff: pickIcon('3', '光明版蓝霸符'),
+    rad_jeweled_gauntlet: pickIcon('3', '光明版珠光护手'),
+    rad_rabadon: pickIcon('3', '光明版灭世者的死亡之帽'),
+    rad_archangel: pickIcon('3', '光明版大天使之杖'),
+    rad_nashor: pickIcon('3', '光明版纳什之牙'),
+    rad_statikk: pickIcon('3', '光明版虚空之杖'),
+    rad_gunblade: pickIcon('3', '光明版海克斯科技枪刃'),
+    rad_hoj: pickIcon('3', '光明版正义之手'),
+    rad_kraken_fury: pickIcon('3', '光明版海妖之怒'),
+    rad_bloodthirster: pickIcon('3', '光明版饮血剑'),
+    rad_titans_resolve: pickIcon('3', '光明版泰坦的坚决'),
+    rad_morellonomicon: pickIcon('3', '光明版莫雷洛秘典'),
+    rad_quicksilver: pickIcon('3', '光明版水银'),
+
+    // ---- 光明坦克肉装 (Type 3) ----
+    rad_warmogs: pickIcon('3', '光明版狂徒铠甲'),
+    rad_gargoyle: pickIcon('3', '光明版石像鬼石板甲'),
+    rad_bramble: pickIcon('3', '光明版棘刺背心'),
+    rad_dragon_claw: pickIcon('3', '光明版巨龙之爪'),
+    rad_steadfast: pickIcon('3', '光明版坚定之心'),
+    rad_spirit_visage: pickIcon('3', '光明版振奋盔甲'),
+    rad_crownguard: pickIcon('3', '光明版冕卫'),
+    rad_protectors_vow: pickIcon('3', '光明版圣盾使的誓约'),
+    rad_adaptive_helm: pickIcon('3', '光明版适应性头盔'),
+    rad_sunfire: pickIcon('3', '光明版日炎斗篷'),
+    rad_evenshroud: pickIcon('3', '光明版薄暮法袍'),
+    rad_ionic_spark: pickIcon('3', '光明版离子火花'),
+    rad_steraks: pickIcon('3', '光明版斯特拉克的挑战护手'),
+
+    // ---- 奥恩神器 (Type 6 & 7) ----
+    art_manazane: pickIcon('6', '魔蕴'),
+    art_dawncore: pickIcon('6', '黎明核心'),
+    art_blighting_jewel: pickIcon('6', '枯萎珠宝'),
+    art_fishbones: pickIcon('6', '鱼骨头'),
+    art_rfc: pickIcon('6', '疾射火炮'),
+    art_mittens: pickIcon('6', '连指手套'),
+    art_flickerblade: pickIcon('6', '烁刃'),
+    art_collector: pickIcon('6', '金币收集者'),
+    art_trinity: pickIcon('6', '三相之力'),
+    art_lich_bane: pickIcon('6', '巫妖之祸'),
+    art_ludens: pickIcon('6', '卢登的激荡'),
+    art_statikk_shiv: pickIcon('6', '斯塔缇克电刃'),
+    art_wits_end: pickIcon('6', '智慧末刃'),
+    art_titanic_hydra: pickIcon('6', '巨型九头蛇'),
+    art_fireaxe: pickIcon('6', '恶火小斧'),
+    art_silvermere: pickIcon('6', '密银黎明'),
+    art_gamblers_blade: pickIcon('7', '投机者之刃'),
+    art_seekers: pickIcon('6', '探索者的护臂'),
+    art_ascension: pickIcon('6', '飞升护符'),
+    art_deaths_defiance: pickIcon('6', '死亡之蔑'),
+    art_zhonyas: pickIcon('6', '中娅悖论'),
+    art_moguls_mail: pickIcon('6', '大亨之铠'),
+    art_hullcrusher: pickIcon('6', '碎舰者'),
+    art_forbidden_idol: pickIcon('6', '禁忌雕像'),
+    art_lightshield: pickIcon('6', '光盾徽章'),
+    art_unending_despair: pickIcon('6', '顽强不屈'),
+    art_dawn_shield: pickIcon('6', '黎明圣盾'),
+    art_dusk_shield: pickIcon('6', '黄昏圣盾'),
+    art_void_gauntlet: pickIcon('6', '虚空护手'),
+    art_horizon_focus: pickIcon('6', '视界专注'),
   };
 
   const outMeta = {

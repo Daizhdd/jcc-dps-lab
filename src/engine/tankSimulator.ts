@@ -1,6 +1,7 @@
 import type {
   BuildDiagnosis,
   HeroDefinition,
+  ItemPoolMode,
   MultiplierDimension,
   StarLevel,
   TimelinePoint,
@@ -86,7 +87,7 @@ function calcMitigation(res: number): number {
 
 /**
  * 坦克 0.05 秒步进承伤 & 存活时间轴模拟器
- * 真实模拟：血量乘区 × 双抗减伤 × 独立减伤(Durability) × 护盾/回血 × 挨打回蓝开技能
+ * 真实模拟：血量乘区 × 双抗减伤 × 独立减伤 × 护盾/回血 × 受击回蓝 + 光明/奥恩神器联动机制
  */
 export function simulateTankCombat(
   hero: HeroDefinition,
@@ -106,6 +107,7 @@ export function simulateTankCombat(
   let bonusMR = ctx.traitRes;
   let bonusAP = 0;
   let startManaBonus = 0;
+  let manaPerSec = 0;
   let baseDurability = ctx.traitDurability;
   let physReduction = 0;
 
@@ -118,19 +120,44 @@ export function simulateTankCombat(
   let crownguardPostAP = 0;
   let lowHpShieldRatio = 0;
   let lowHpBonusRes = 0;
+  let lowHpManaGain = 0;
   let hitManaBonusRatio = 0;
-  let early15sRes = 0;
+  let earlyResAmount = 0;
+  let earlyResDuration = 15;
 
-  for (const item of items) {
-    const e = item.effects;
+  // 光明/奥恩神器机制
+  let sterakThreshold = 0;
+  let sterakShieldRatio = 0;
+  let mogulMaxStacks = 0;
+  let mogulResPerStack = 0;
+  let mogulHpPerStack = 0;
+  let forbiddenIdolRatio = 0;
+  let lightshieldInterval = 0;
+  let lightshieldResRatio = 0;
+  let hasDawnShield = false;
+  let dawnStealArmor = 0;
+  let dawnHealArmorRatio = 0;
+  let hasDuskShield = false;
+  let duskStealMR = 0;
+  let zhonyaInvulnDuration = 0;
+  let ascensionTime = 0;
+  let ascensionHpPercent = 0;
+
+  for (let i = 0; i < items.length; i++) {
+    const e = items[i].effects;
     if (e.hp) flatHP += e.hp;
+    if (e.hullcrusherSoloHP) flatHP += e.hullcrusherSoloHP;
     if (e.hpPercent) hpPercent += e.hpPercent;
     if (e.armor) bonusArmor += e.armor;
     if (e.mr) bonusMR += e.mr;
     if (e.ap) bonusAP += e.ap;
     if (e.startMana) startManaBonus += e.startMana;
+    if (e.manaPerSec) manaPerSec += e.manaPerSec;
     if (e.durability) baseDurability += e.durability;
-    if (e.physDamageReduction) physReduction = Math.min(0.35, physReduction + e.physDamageReduction);
+    if (e.deathsDefianceMitigation) baseDurability += e.deathsDefianceMitigation;
+    if (e.physDamageReduction) {
+      physReduction = Math.min(0.45, physReduction + e.physDamageReduction);
+    }
     if (e.gargoyleResPerAttacker) gargoylePerAttacker += e.gargoyleResPerAttacker;
     if (e.steadfastHighDurability) steadfastHigh += e.steadfastHighDurability;
     if (e.steadfastLowDurability) steadfastLow += e.steadfastLowDurability;
@@ -140,19 +167,92 @@ export function simulateTankCombat(
     if (e.crownguardPostAP) crownguardPostAP += e.crownguardPostAP;
     if (e.lowHpShieldRatio) lowHpShieldRatio += e.lowHpShieldRatio;
     if (e.lowHpBonusRes) lowHpBonusRes += e.lowHpBonusRes;
+    if (e.lowHpManaGain) lowHpManaGain += e.lowHpManaGain;
     if (e.hitManaBonusRatio) hitManaBonusRatio += e.hitManaBonusRatio;
-    if (e.early15sBonusRes) early15sRes += e.early15sBonusRes;
+    if (e.early15sBonusRes) {
+      earlyResAmount += e.early15sBonusRes;
+      earlyResDuration = Math.max(earlyResDuration, e.earlyResDuration ?? 15);
+    }
+
+    if (e.sterakShieldRatio) {
+      sterakThreshold = Math.max(sterakThreshold, e.sterakThreshold ?? 0.6);
+      sterakShieldRatio += e.sterakShieldRatio;
+    }
+    if (e.mogulMaxStacks) {
+      mogulMaxStacks += e.mogulMaxStacks;
+      mogulResPerStack = Math.max(mogulResPerStack, e.mogulResPerStack ?? 1);
+      mogulHpPerStack = Math.max(mogulHpPerStack, e.mogulHpPerStack ?? 10);
+    }
+    if (e.forbiddenIdolShieldToHp) {
+      forbiddenIdolRatio = Math.min(0.8, forbiddenIdolRatio + e.forbiddenIdolShieldToHp);
+    }
+    if (e.lightshieldInterval && e.lightshieldResRatio) {
+      lightshieldInterval = e.lightshieldInterval;
+      lightshieldResRatio += e.lightshieldResRatio;
+    }
+    if (e.dawnShieldInterval) {
+      hasDawnShield = true;
+      dawnStealArmor += e.dawnShieldStealArmor ?? 3;
+      dawnHealArmorRatio += e.dawnShieldHealArmorRatio ?? 1.5;
+    }
+    if (e.duskShieldInterval) {
+      hasDuskShield = true;
+      duskStealMR += e.duskShieldStealMR ?? 3;
+    }
+    if (e.zhonyaInvulnDuration) {
+      zhonyaInvulnDuration = Math.max(zhonyaInvulnDuration, e.zhonyaInvulnDuration);
+    }
+    if (e.ascensionTime && e.ascensionHpPercent) {
+      ascensionTime = ascensionTime > 0 ? Math.min(ascensionTime, e.ascensionTime) : e.ascensionTime;
+      ascensionHpPercent += e.ascensionHpPercent;
+    }
   }
 
-  const maxHP = Math.round((baseHP + flatHP) * (1 + hpPercent));
+  // 黎明圣盾 + 黄昏圣盾双圣盾联动：触发间隔从 3 秒缩短至 1 秒！
+  const aegisInterval = hasDawnShield && hasDuskShield ? 1.0 : 3.0;
+
+  let maxHP = Math.round((baseHP + flatHP) * (1 + hpPercent));
   const gargoyleRes = gargoylePerAttacker * Math.max(1, ctx.attackersCount);
 
   let hp = maxHP;
-  let shield = Math.round(maxHP * startShieldRatio);
-  let totalShieldAndHeal = shield;
-  let startShieldExpiresAt = startShieldRatio > 0 ? 8.0 : 0;
+  let shield = 0;
+  let totalShieldAndHeal = 0;
+
+  const grantShield = (amount: number) => {
+    if (amount <= 0) return;
+    if (forbiddenIdolRatio > 0) {
+      const convertedHp = amount * forbiddenIdolRatio;
+      const remainShield = amount - convertedHp;
+      maxHP += convertedHp;
+      hp += convertedHp;
+      shield += remainShield;
+      totalShieldAndHeal += amount;
+    } else {
+      shield += amount;
+      totalShieldAndHeal += amount;
+    }
+  };
+
+  if (startShieldRatio > 0) {
+    grantShield(Math.round(maxHP * startShieldRatio));
+  }
+
+  const startShieldExpiresAt = startShieldRatio > 0 ? 8.0 : 0;
   let crownguardTriggered = false;
   let vowTriggered = false;
+  let sterakTriggered = false;
+  let zhonyaTriggered = false;
+  let zhonyaRemaining = 0;
+  let ascensionTriggered = false;
+
+  let mogulStacks = 0;
+  let nextMogulTick = 0.4;
+  const mogulTickInterval = Math.max(0.18, 0.7 / Math.max(1, ctx.attackersCount));
+
+  let stolenArmor = 0;
+  let stolenMR = 0;
+  let nextAegisTick = aegisInterval;
+  let nextLightshieldTick = lightshieldInterval > 0 ? lightshieldInterval : 999;
 
   let mana = Math.min(hero.maxMana, hero.startMana + startManaBonus);
   let attackCooldown = 0;
@@ -186,11 +286,15 @@ export function simulateTankCombat(
   const hpSkillRatio = hero.tankSkillHpRatio ?? 0.08;
 
   for (let step = 1; step <= totalSteps; step++) {
-    const t = +(step * TICK_DT).toFixed(3);
+    const t = step * TICK_DT;
 
     if (alive) {
       if (attackCooldown > 0) attackCooldown = Math.max(0, attackCooldown - TICK_DT);
       if (manaLockRemaining > 0) manaLockRemaining = Math.max(0, manaLockRemaining - TICK_DT);
+
+      if (manaPerSec > 0 && manaLockRemaining <= 1e-6) {
+        mana = Math.min(hero.maxMana, mana + manaPerSec * TICK_DT);
+      }
 
       // 冕卫 8 秒护盾到期转法强
       if (startShieldExpiresAt > 0 && t >= startShieldExpiresAt && !crownguardTriggered) {
@@ -198,15 +302,27 @@ export function simulateTankCombat(
         bonusAP += crownguardPostAP;
       }
 
+      // 飞升护符 22 秒生命值翻倍
+      if (ascensionTime > 0 && !ascensionTriggered && t + 1e-6 >= ascensionTime) {
+        ascensionTriggered = true;
+        const hpGain = Math.round(maxHP * ascensionHpPercent);
+        maxHP += hpGain;
+        hp += hpGain;
+        totalShieldAndHeal += hpGain;
+      }
+
       // 动态双抗
-      const activeEarlyRes = t <= 15 ? early15sRes : 0;
+      const activeEarlyRes = t <= earlyResDuration ? earlyResAmount : 0;
       const activeVowRes = vowTriggered ? lowHpBonusRes : 0;
-      const effArmor = baseArmor + bonusArmor + gargoyleRes + activeEarlyRes + activeVowRes;
-      const effMR = baseMR + bonusMR + gargoyleRes + activeEarlyRes + activeVowRes;
+      const mogulRes = mogulStacks * mogulResPerStack;
+      const effArmor =
+        baseArmor + bonusArmor + gargoyleRes + activeEarlyRes + activeVowRes + mogulRes + stolenArmor;
+      const effMR =
+        baseMR + bonusMR + gargoyleRes + activeEarlyRes + activeVowRes + mogulRes + stolenMR;
 
       // 独立减伤乘区（坚定之心按 50% 血量切换）
       const steadfastActive = hp > maxHP * 0.5 ? steadfastHigh : steadfastLow;
-      const totalDurability = Math.min(0.6, baseDurability + steadfastActive);
+      const totalDurability = Math.min(0.65, baseDurability + steadfastActive);
 
       // 每 1 秒振奋回复已损生命
       if (regenMissing1s > 0 && t + 1e-6 >= next1sTick) {
@@ -227,82 +343,135 @@ export function simulateTankCombat(
         next2sTick += 2.0;
       }
 
-      // 坦克满蓝施放技能（开盾 / 回血）
-      if (mana >= hero.maxMana && manaLockRemaining <= 1e-6) {
-        castCount += 1;
-        mana = 0;
-        manaLockRemaining = Math.max(0.8, hero.manaLock);
-        const apMult = (100 + bonusAP) / 100;
+      // 光盾徽章：每 3 秒提供 70% 双抗总和护盾
+      if (lightshieldInterval > 0 && t + 1e-6 >= nextLightshieldTick) {
+        grantShield((effArmor + effMR) * lightshieldResRatio);
+        nextLightshieldTick += lightshieldInterval;
+      }
 
-        if (baseShieldSkill > 0) {
-          const gainedShield = baseShieldSkill * apMult + maxHP * hpSkillRatio;
-          shield += gainedShield;
-          totalShieldAndHeal += gainedShield;
-        }
-        if (baseHealSkill > 0) {
-          const gainedHeal = baseHealSkill * apMult + maxHP * hpSkillRatio;
-          const actualHeal = Math.min(maxHP - hp, gainedHeal);
+      // 黎明圣盾 & 黄昏圣盾定时偷抗与护甲回血
+      if ((hasDawnShield || hasDuskShield) && t + 1e-6 >= nextAegisTick) {
+        if (hasDawnShield) {
+          stolenArmor += dawnStealArmor;
+          const healAmt = (effArmor + dawnStealArmor) * dawnHealArmorRatio;
+          const actualHeal = Math.min(maxHP - hp, healAmt);
           hp += actualHeal;
           totalShieldAndHeal += actualHeal;
         }
-      } else if (attackCooldown <= 1e-6) {
-        attackCooldown = 1 / hero.baseAS;
-        if (manaLockRemaining <= 1e-6) {
-          mana = Math.min(hero.maxMana, mana + 10);
+        if (hasDuskShield) {
+          stolenMR += duskStealMR;
+        }
+        nextAegisTick += aegisInterval;
+      }
+
+      // 坦克满蓝施放技能（开盾 / 回血，金身期间跳过施法）
+      if (zhonyaRemaining <= 1e-6) {
+        if (mana >= hero.maxMana && manaLockRemaining <= 1e-6) {
+          castCount += 1;
+          mana = 0;
+          manaLockRemaining = Math.max(0.8, hero.manaLock);
+          const apMult = (100 + bonusAP) / 100;
+
+          if (baseShieldSkill > 0) {
+            grantShield(baseShieldSkill * apMult + maxHP * hpSkillRatio);
+          }
+          if (baseHealSkill > 0) {
+            const gainedHeal = baseHealSkill * apMult + maxHP * hpSkillRatio;
+            const actualHeal = Math.min(maxHP - hp, gainedHeal);
+            hp += actualHeal;
+            totalShieldAndHeal += actualHeal;
+          }
+        } else if (attackCooldown <= 1e-6) {
+          attackCooldown = 1 / hero.baseAS;
+          if (manaLockRemaining <= 1e-6) {
+            mana = Math.min(hero.maxMana, mana + 10);
+          }
         }
       }
 
-      // 本帧承受伤害计算（模拟实战敌方主C羊刀/大天使升温：每秒火力递增 3.5%）
+      // 本帧承受伤害计算（模拟敌方主C羊刀/大天使升温：每秒火力递增 3.5%）
       const rampMultiplier = 1 + 0.035 * t;
       const rawStepDamage = ctx.incomingDPS * rampMultiplier * TICK_DT;
-      const physPost =
-        rawStepDamage * physShare * calcMitigation(effArmor) * (1 - physReduction);
-      const magicPost = rawStepDamage * magicShare * calcMitigation(effMR);
-      const postMitDamage = (physPost + magicPost) * (1 - totalDurability);
 
-      // 挨打回蓝（以折前伤害为主，避免低双抗反而更肉的倒挂）
-      if (manaLockRemaining <= 1e-6) {
-        const hitMana = (rawStepDamage * 0.012 + postMitDamage * 0.015) * (1 + hitManaBonusRatio);
-        mana = Math.min(hero.maxMana, mana + hitMana);
-      }
-
-      // 先扣护盾再扣血
-      let remDmg = postMitDamage;
-      if (shield > 0) {
-        const absorbed = Math.min(shield, remDmg);
-        shield -= absorbed;
-        remDmg -= absorbed;
-      }
-
-      if (remDmg >= hp) {
-        // 本帧倒下，按比例计入最后一帧吸收的原始伤害
-        const surviveRatio = postMitDamage > 0 ? Math.min(1, (hp + (postMitDamage - remDmg)) / postMitDamage) : 0;
-        totalRawAbsorbed += rawStepDamage * surviveRatio;
-        hp = 0;
-        shield = 0;
-        alive = false;
-        survivalSeconds = +(t - TICK_DT * (1 - surviveRatio)).toFixed(2);
+      if (zhonyaRemaining > 0) {
+        // 中娅金身无敌：免疫本帧伤害并拖延敌方转火节奏
+        zhonyaRemaining = Math.max(0, zhonyaRemaining - TICK_DT);
+        totalRawAbsorbed += rawStepDamage * 0.45;
       } else {
-        hp -= remDmg;
-        totalRawAbsorbed += rawStepDamage;
+        // 大亨之铠受击叠层
+        if (mogulMaxStacks > 0 && mogulStacks < mogulMaxStacks && t + 1e-6 >= nextMogulTick) {
+          mogulStacks += 1;
+          maxHP += mogulHpPerStack;
+          hp += mogulHpPerStack;
+          totalShieldAndHeal += mogulHpPerStack;
+          nextMogulTick += mogulTickInterval;
+        }
 
-        // 冰甲 40% 血量保命触发
-        if (!vowTriggered && lowHpShieldRatio > 0 && hp <= maxHP * 0.4) {
-          vowTriggered = true;
-          const vowShield = maxHP * lowHpShieldRatio;
-          shield += vowShield;
-          totalShieldAndHeal += vowShield;
+        const physPost =
+          rawStepDamage * physShare * calcMitigation(effArmor) * (1 - physReduction);
+        const magicPost = rawStepDamage * magicShare * calcMitigation(effMR);
+        const postMitDamage = (physPost + magicPost) * (1 - totalDurability);
+
+        // 挨打回蓝
+        if (manaLockRemaining <= 1e-6) {
+          const hitMana =
+            (rawStepDamage * 0.012 + postMitDamage * 0.015) * (1 + hitManaBonusRatio);
+          mana = Math.min(hero.maxMana, mana + hitMana);
+        }
+
+        // 先扣护盾再扣血
+        let remDmg = postMitDamage;
+        if (shield > 0) {
+          const absorbed = Math.min(shield, remDmg);
+          shield -= absorbed;
+          remDmg -= absorbed;
+        }
+
+        if (remDmg >= hp) {
+          const surviveRatio =
+            postMitDamage > 0
+              ? Math.min(1, (hp + (postMitDamage - remDmg)) / postMitDamage)
+              : 0;
+          totalRawAbsorbed += rawStepDamage * surviveRatio;
+          hp = 0;
+          shield = 0;
+          alive = false;
+          survivalSeconds = +(t - TICK_DT * (1 - surviveRatio)).toFixed(2);
+        } else {
+          hp -= remDmg;
+          totalRawAbsorbed += rawStepDamage;
+
+          // 血手 60% 血量保命护盾
+          if (!sterakTriggered && sterakShieldRatio > 0 && hp <= maxHP * sterakThreshold) {
+            sterakTriggered = true;
+            grantShield(maxHP * sterakShieldRatio);
+          }
+
+          // 冰甲 40% 血量保命护盾 + 双抗 + 回蓝
+          if (!vowTriggered && lowHpShieldRatio > 0 && hp <= maxHP * 0.4) {
+            vowTriggered = true;
+            grantShield(maxHP * lowHpShieldRatio);
+            if (lowHpManaGain > 0) {
+              mana = Math.min(hero.maxMana, mana + lowHpManaGain);
+            }
+          }
+
+          // 中娅悖论 40% 血量触发 3 秒金身
+          if (!zhonyaTriggered && zhonyaInvulnDuration > 0 && hp <= maxHP * 0.4) {
+            zhonyaTriggered = true;
+            zhonyaRemaining = zhonyaInvulnDuration;
+          }
         }
       }
     }
 
-    if (Math.abs(t - 8.0) < TICK_DT / 2) {
+    if (step === 160) {
       remainingAt8s = Math.round(hp + shield);
     }
 
     if (recordTimeline && step % 10 === 0) {
       timeline.push({
-        time: t,
+        time: +t.toFixed(1),
         cumulativeDamage: Math.round(totalRawAbsorbed),
         dps: Math.round(hp + shield),
         currentAS: hero.baseAS,
@@ -311,11 +480,14 @@ export function simulateTankCombat(
     }
   }
 
-  // 如果全程没倒下，把剩余有效血量折算进“理论总承伤 EHP”，区分不同满活方案的真正坦度上限！
-  const endArmor = baseArmor + bonusArmor + gargoyleRes + (vowTriggered ? lowHpBonusRes : 0);
-  const endMR = baseMR + bonusMR + gargoyleRes + (vowTriggered ? lowHpBonusRes : 0);
+  // 如果全程没倒下，把剩余有效血量折算进“理论总承伤 EHP”
+  const mogulRes = mogulStacks * mogulResPerStack;
+  const endArmor =
+    baseArmor + bonusArmor + gargoyleRes + (vowTriggered ? lowHpBonusRes : 0) + mogulRes + stolenArmor;
+  const endMR =
+    baseMR + bonusMR + gargoyleRes + (vowTriggered ? lowHpBonusRes : 0) + mogulRes + stolenMR;
   const endDur = Math.min(
-    0.6,
+    0.65,
     baseDurability + (hp > maxHP * 0.5 ? steadfastHigh : steadfastLow)
   );
   const avgMit =
@@ -333,7 +505,7 @@ export function simulateTankCombat(
     castCount,
     timeline,
     finalStats: {
-      maxHP,
+      maxHP: Math.round(maxHP),
       effectiveArmor: Math.round(endArmor),
       effectiveMR: Math.round(endMR),
       durabilityPercent: +(endDur * 100).toFixed(1),
@@ -346,12 +518,60 @@ function comboKey(ids: string[]): string {
   return [...ids].sort().join('|');
 }
 
+function resolveTankQuotas(
+  poolMode: ItemPoolMode,
+  unlimitedSpecial: boolean,
+  lockedItems: TankItemDefinition[]
+): { maxRadiant: number; maxArtifact: number } {
+  let lockedRad = 0;
+  let lockedArt = 0;
+  for (const it of lockedItems) {
+    if (it.tier === 'radiant') lockedRad++;
+    else if (it.tier === 'artifact') lockedArt++;
+  }
+
+  if (unlimitedSpecial) {
+    return {
+      maxRadiant: poolMode === 'radiant' || poolMode === 'all' ? 3 : lockedRad,
+      maxArtifact: poolMode === 'artifact' || poolMode === 'all' ? 3 : lockedArt,
+    };
+  }
+
+  const baseRad = poolMode === 'radiant' || poolMode === 'all' ? 1 : 0;
+  const baseArt = poolMode === 'artifact' || poolMode === 'all' ? 1 : 0;
+  return {
+    maxRadiant: Math.max(baseRad, lockedRad),
+    maxArtifact: Math.max(baseArt, lockedArt),
+  };
+}
+
 function isValidTankCombo(
   combo: TankItemDefinition[],
-  allowDuplicateNonUnique: boolean
+  allowDuplicateNonUnique: boolean,
+  maxRadiant = 3,
+  maxArtifact = 3
 ): boolean {
+  let radCount = 0;
+  let artCount = 0;
   const counts = new Map<string, number>();
-  for (const item of combo) {
+  const uniqueFamilies = new Set<string>();
+
+  for (let i = 0; i < combo.length; i++) {
+    const item = combo[i];
+    if (item.tier === 'radiant') {
+      radCount++;
+      if (radCount > maxRadiant) return false;
+    } else if (item.tier === 'artifact') {
+      artCount++;
+      if (artCount > maxArtifact) return false;
+    }
+
+    if (item.unique) {
+      const fam = item.baseItemId ?? item.id;
+      if (uniqueFamilies.has(fam)) return false;
+      uniqueFamilies.add(fam);
+    }
+
     const next = (counts.get(item.id) ?? 0) + 1;
     if (next > 1 && (item.unique || !allowDuplicateNonUnique)) return false;
     counts.set(item.id, next);
@@ -368,6 +588,8 @@ export function rankAllTankBuilds(
     lockedItemIds: string[];
     requireUtility: boolean;
     allowDuplicateNonUnique: boolean;
+    poolMode?: ItemPoolMode;
+    unlimitedSpecial?: boolean;
     topN?: number;
   }
 ): {
@@ -379,6 +601,8 @@ export function rankAllTankBuilds(
 } {
   const t0 = performance.now();
   const itemMap = new Map(allTankItems.map((i) => [i.id, i]));
+  const poolMode: ItemPoolMode = options.poolMode ?? 'standard';
+  const unlimitedSpecial = Boolean(options.unlimitedSpecial);
 
   const defaultPopularIds: [string, string, string] =
     hero.popularBuildIds.every((id) => itemMap.has(id))
@@ -395,41 +619,86 @@ export function rankAllTankBuilds(
     .map((id) => itemMap.get(id))
     .filter((i): i is TankItemDefinition => Boolean(i));
 
+  const { maxRadiant, maxArtifact } = resolveTankQuotas(
+    poolMode,
+    unlimitedSpecial,
+    lockedItems
+  );
+
+  let lockedRad = 0;
+  let lockedArt = 0;
+  for (const it of lockedItems) {
+    if (it.tier === 'radiant') lockedRad++;
+    else if (it.tier === 'artifact') lockedArt++;
+  }
+  const canAddRadiant = lockedRad < maxRadiant;
+  const canAddArtifact = lockedArt < maxArtifact;
+
+  const fillableItems = allTankItems.filter((it) => {
+    if (it.tier === 'radiant') return canAddRadiant;
+    if (it.tier === 'artifact') return canAddArtifact;
+    return true;
+  });
+
   const slotsLeft = 3 - lockedItems.length;
   const candidateCombos: [TankItemDefinition, TankItemDefinition, TankItemDefinition][] = [];
 
   if (slotsLeft === 0) {
     candidateCombos.push([lockedItems[0], lockedItems[1], lockedItems[2]]);
   } else if (slotsLeft === 1) {
-    for (let i = 0; i < allTankItems.length; i++) {
+    for (let i = 0; i < fillableItems.length; i++) {
       const c: [TankItemDefinition, TankItemDefinition, TankItemDefinition] = [
         lockedItems[0],
         lockedItems[1],
-        allTankItems[i],
+        fillableItems[i],
       ];
-      if (isValidTankCombo(c, options.allowDuplicateNonUnique)) candidateCombos.push(c);
+      if (isValidTankCombo(c, options.allowDuplicateNonUnique, maxRadiant, maxArtifact)) {
+        candidateCombos.push(c);
+      }
     }
   } else if (slotsLeft === 2) {
-    for (let i = 0; i < allTankItems.length; i++) {
-      for (let j = i; j < allTankItems.length; j++) {
+    for (let i = 0; i < fillableItems.length; i++) {
+      const a = fillableItems[i];
+      const radA = lockedRad + (a.tier === 'radiant' ? 1 : 0);
+      const artA = lockedArt + (a.tier === 'artifact' ? 1 : 0);
+      if (radA > maxRadiant || artA > maxArtifact) continue;
+
+      for (let j = i; j < fillableItems.length; j++) {
+        const b = fillableItems[j];
+        if (radA + (b.tier === 'radiant' ? 1 : 0) > maxRadiant) continue;
+        if (artA + (b.tier === 'artifact' ? 1 : 0) > maxArtifact) continue;
+
         const c: [TankItemDefinition, TankItemDefinition, TankItemDefinition] = [
           lockedItems[0],
-          allTankItems[i],
-          allTankItems[j],
+          a,
+          b,
         ];
-        if (isValidTankCombo(c, options.allowDuplicateNonUnique)) candidateCombos.push(c);
+        if (isValidTankCombo(c, options.allowDuplicateNonUnique, maxRadiant, maxArtifact)) {
+          candidateCombos.push(c);
+        }
       }
     }
   } else {
-    for (let i = 0; i < allTankItems.length; i++) {
-      for (let j = i; j < allTankItems.length; j++) {
-        for (let k = j; k < allTankItems.length; k++) {
-          const c: [TankItemDefinition, TankItemDefinition, TankItemDefinition] = [
-            allTankItems[i],
-            allTankItems[j],
-            allTankItems[k],
-          ];
-          if (isValidTankCombo(c, options.allowDuplicateNonUnique)) candidateCombos.push(c);
+    for (let i = 0; i < fillableItems.length; i++) {
+      const a = fillableItems[i];
+      const radA = a.tier === 'radiant' ? 1 : 0;
+      const artA = a.tier === 'artifact' ? 1 : 0;
+
+      for (let j = i; j < fillableItems.length; j++) {
+        const b = fillableItems[j];
+        const radAB = radA + (b.tier === 'radiant' ? 1 : 0);
+        const artAB = artA + (b.tier === 'artifact' ? 1 : 0);
+        if (radAB > maxRadiant || artAB > maxArtifact) continue;
+
+        for (let k = j; k < fillableItems.length; k++) {
+          const c = fillableItems[k];
+          if (radAB + (c.tier === 'radiant' ? 1 : 0) > maxRadiant) continue;
+          if (artAB + (c.tier === 'artifact' ? 1 : 0) > maxArtifact) continue;
+
+          const combo: [TankItemDefinition, TankItemDefinition, TankItemDefinition] = [a, b, c];
+          if (isValidTankCombo(combo, options.allowDuplicateNonUnique, maxRadiant, maxArtifact)) {
+            candidateCombos.push(combo);
+          }
         }
       }
     }
@@ -450,7 +719,10 @@ export function rankAllTankBuilds(
       b.result.survivalSeconds - a.result.survivalSeconds
   );
 
-  const topEhp = Math.max(1, scored[0]?.result.totalRawDamageAbsorbed ?? popularSim.totalRawDamageAbsorbed);
+  const topEhp = Math.max(
+    1,
+    scored[0]?.result.totalRawDamageAbsorbed ?? popularSim.totalRawDamageAbsorbed
+  );
   const popEhp = Math.max(1, popularSim.totalRawDamageAbsorbed);
 
   const toRanked = (
@@ -484,7 +756,10 @@ export function rankAllTankBuilds(
     rank: popIdx >= 0 ? popIdx + 1 : -1,
     itemIds: defaultPopularIds,
     result: popularSim,
-    diffFromTopPercent: +(((popularSim.totalRawDamageAbsorbed - topEhp) / topEhp) * 100).toFixed(1),
+    diffFromTopPercent: +(
+      ((popularSim.totalRawDamageAbsorbed - topEhp) / topEhp) *
+      100
+    ).toFixed(1),
     diffFromPopularPercent: 0,
     hasUtility: popularItems.some((i) => i.isUtility),
   };
@@ -511,8 +786,17 @@ export function rankAllTankBuilds(
   tryPush('popular', '常规热门肉', '狂徒板甲主流作业', '#38bdf8', popularBuild, true);
 
   // 2. 理论最硬神装 TOP 1
+  const topTankSub =
+    poolMode === 'radiant'
+      ? '含光明肉装承伤天花板'
+      : poolMode === 'artifact'
+        ? '含奥恩神器承伤天花板'
+        : poolMode === 'all'
+          ? '全装混搭承伤天花板'
+          : '总有效承伤天花板';
+
   if (topBuilds[0]) {
-    if (!tryPush('top1', '理论最硬', '总有效承伤天花板', '#f5c86b', topBuilds[0]) && topBuilds[1]) {
+    if (!tryPush('top1', '理论最硬', topTankSub, '#f5c86b', topBuilds[0]) && topBuilds[1]) {
       tryPush('top1', '最强紧咬', '仅次热门的极限肉装', '#f5c86b', topBuilds[1]);
     }
   }
@@ -548,18 +832,38 @@ export function rankAllTankBuilds(
     );
   }
 
-  // 5. 团队功能肉装（带日炎/薄暮/离子）
-  const utilIdx = scored.findIndex(
-    (e) => e.combo.some((i) => i.isUtility) && !used.has(comboKey(e.combo.map((i) => i.id)))
-  );
-  if (utilIdx >= 0) {
-    tryPush(
-      'utility',
-      '功能辅助肉',
-      '兼顾重伤/破甲/减抗',
-      '#c084fc',
-      toRanked(scored[utilIdx].combo, utilIdx + 1)
+  // 5. 光明/神器模式下优先展示「纯普通最硬」做增量锚点，否则展示「功能辅助肉」
+  let pushedSlot5 = false;
+  if (poolMode !== 'standard' && lockedRad === 0 && lockedArt === 0) {
+    const stdIdx = scored.findIndex(
+      (e) =>
+        e.combo.every((i) => i.tier === 'standard') &&
+        !used.has(comboKey(e.combo.map((i) => i.id)))
     );
+    if (stdIdx >= 0) {
+      pushedSlot5 = tryPush(
+        'utility',
+        '纯普通最硬',
+        '无光明/神器时的上限对照',
+        '#c084fc',
+        toRanked(scored[stdIdx].combo, stdIdx + 1)
+      );
+    }
+  }
+
+  if (!pushedSlot5) {
+    const utilIdx = scored.findIndex(
+      (e) => e.combo.some((i) => i.isUtility) && !used.has(comboKey(e.combo.map((i) => i.id)))
+    );
+    if (utilIdx >= 0) {
+      tryPush(
+        'utility',
+        '功能辅助肉',
+        '兼顾重伤/破甲/减抗',
+        '#c084fc',
+        toRanked(scored[utilIdx].combo, utilIdx + 1)
+      );
+    }
   }
 
   // 兜底补齐 5 套
@@ -591,7 +895,9 @@ export function diagnoseTankBuild(
   star: StarLevel,
   items: TankItemDefinition[],
   allTankItems: TankItemDefinition[],
-  ctx: TankCombatContext
+  ctx: TankCombatContext,
+  poolMode: ItemPoolMode = 'standard',
+  unlimitedSpecial = false
 ): BuildDiagnosis {
   const sim = simulateTankCombat(hero, star, items, ctx, false);
   const st = sim.finalStats;
@@ -668,19 +974,20 @@ export function diagnoseTankBuild(
       status: statusOf(sustainSat),
       tip:
         sustainSat <= 30
-          ? '缺少持续回血与护盾，残局容易被磨死，振奋/龙牙/冕卫可显著延长存活'
+          ? '缺少持续回血与护盾，残局容易被磨死，振奋/龙牙/冕卫/光盾徽章可显著延长存活'
           : `实战共施放 ${sim.castCount} 次技能，续航循环极强`,
     },
   ];
 
-  // 单件换肉装提效分析
+  const { maxRadiant, maxArtifact } = resolveTankQuotas(poolMode, unlimitedSpecial, items);
+
   let bestSwap: { removeName: string; addName: string; gainPercent: number } | null = null;
   for (let slot = 0; slot < items.length; slot++) {
     for (const cand of allTankItems) {
       if (cand.id === items[slot].id) continue;
       const nextCombo = [...items];
       nextCombo[slot] = cand;
-      if (!isValidTankCombo(nextCombo, true)) continue;
+      if (!isValidTankCombo(nextCombo, true, maxRadiant, maxArtifact)) continue;
       const candSim = simulateTankCombat(hero, star, nextCombo, ctx, false);
       const gain =
         ((candSim.totalRawDamageAbsorbed - sim.totalRawDamageAbsorbed) /
@@ -705,7 +1012,10 @@ export function diagnoseTankBuild(
     advice.push('当前三件肉装的血量/双抗/减伤乘区已高度均衡，接近当前场景承伤天花板！');
   }
 
-  if (ctx.attackersCount >= 3 && !items.some((i) => i.id === 'gargoyle')) {
+  if (
+    ctx.attackersCount >= 3 &&
+    !items.some((i) => i.id === 'gargoyle' || i.id === 'rad_gargoyle')
+  ) {
     advice.push(
       `当前设为 ${ctx.attackersCount} 人集火（单顶前排），补「石像鬼石板甲」可白嫖 +${ctx.attackersCount * 10} 双抗，收益爆炸！`
     );

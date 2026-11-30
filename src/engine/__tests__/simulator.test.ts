@@ -2,8 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { simulateCombat } from '../simulator.ts';
 import { rankAllBuilds } from '../optimizer.ts';
-import { CORE_ITEMS, ITEM_MAP } from '../../data/items.ts';
-import { TANK_ITEMS, TANK_ITEM_MAP } from '../../data/tankItems.ts';
+import {
+  ALL_DPS_ITEMS,
+  ARTIFACT_DPS_ITEMS,
+  CORE_ITEMS,
+  ITEM_MAP,
+  RADIANT_DPS_ITEMS,
+} from '../../data/items.ts';
+import {
+  ALL_TANK_ITEMS,
+  ARTIFACT_TANK_ITEMS,
+  RADIANT_TANK_ITEMS,
+  TANK_ITEM_MAP,
+  TANK_ITEMS,
+} from '../../data/tankItems.ts';
 import { DEFAULT_COMBAT_CONTEXT, SAMPLE_HEROES } from '../../data/heroes.ts';
 import {
   DEFAULT_TANK_CONTEXT,
@@ -159,5 +171,142 @@ test('坦克英雄全部匹配肉装库，且石像鬼石板甲随集火人数�
     for (const id of fb.build.itemIds) {
       assert.ok(Boolean(TANK_ITEM_MAP[id]), `坦克推荐的装备 ${id} 必须是肉装`);
     }
+  }
+});
+
+test('光明武器与奥恩神器全量图标齐备，且特殊机制（密银锁攻速、魔蕴回蓝、飞升22s、双圣盾联动）真实生效', () => {
+  assert.ok(RADIANT_DPS_ITEMS.length >= 20, '应包含完整光明输出武器库');
+  assert.ok(ARTIFACT_DPS_ITEMS.length >= 18, '应包含完整奥恩输出神器库');
+  assert.ok(RADIANT_TANK_ITEMS.length >= 12, '应包含完整光明肉装库');
+  assert.ok(ARTIFACT_TANK_ITEMS.length >= 12, '应包含完整奥恩坦克神器库');
+
+  for (const item of ALL_DPS_ITEMS) {
+    assert.ok(item.iconUrl && item.iconUrl.startsWith('https://'), `输出装 ${item.name} 缺少官方图标`);
+  }
+  for (const item of ALL_TANK_ITEMS) {
+    assert.ok(item.iconUrl && item.iconUrl.startsWith('https://'), `肉装 ${item.name} 缺少官方图标`);
+  }
+
+  const adHero = SAMPLE_HEROES.find((h) => !h.isTank && h.archetype === 'ad_as') ?? SAMPLE_HEROES[0];
+  const apHero = SAMPLE_HEROES.find((h) => !h.isTank && h.archetype === 'ap_caster') ?? SAMPLE_HEROES[1];
+  const tankHero = SAMPLE_HEROES.find((h) => h.isTank || h.role?.includes('坦克'))!;
+
+  // 1. 密银黎明强制锁定攻速为 1.0，即便搭配双羊刀也不超 1.0
+  const silverRes = simulateCombat(
+    adHero,
+    2,
+    [ITEM_MAP.art_silvermere, ITEM_MAP.guinsoo, ITEM_MAP.guinsoo],
+    { ...DEFAULT_COMBAT_CONTEXT, duration: 18, traitASPercent: 1.0 },
+    false
+  );
+  assert.equal(silverRes.finalStats.peakAS, 1.0, '密银黎明必须将攻速严格锁定在 1.0');
+
+  // 2. 魔蕴在首次施法后显著增加施法次数
+  const noManaItem = simulateCombat(apHero, 2, [ITEM_MAP.rabadon], DEFAULT_COMBAT_CONTEXT, false);
+  const withManazane = simulateCombat(
+    apHero,
+    2,
+    [ITEM_MAP.rabadon, ITEM_MAP.art_manazane],
+    DEFAULT_COMBAT_CONTEXT,
+    false
+  );
+  assert.ok(
+    withManazane.castCount > noManaItem.castCount,
+    `魔蕴应显著提高施法频率（无魔蕴=${noManaItem.castCount}, 有魔蕴=${withManazane.castCount}）`
+  );
+
+  // 3. 飞升护符在 22 秒后大幅提升总伤（25s 相比 20s 伤害增幅远超时间线性比例）
+  const asc20 = simulateCombat(
+    adHero,
+    2,
+    [ITEM_MAP.art_ascension, ITEM_MAP.infinity_edge],
+    { ...DEFAULT_COMBAT_CONTEXT, duration: 20 },
+    false
+  );
+  const asc25 = simulateCombat(
+    adHero,
+    2,
+    [ITEM_MAP.art_ascension, ITEM_MAP.infinity_edge],
+    { ...DEFAULT_COMBAT_CONTEXT, duration: 25 },
+    false
+  );
+  assert.ok(
+    asc25.averageDPS > asc20.averageDPS * 1.12,
+    `飞升护符在 22 秒触发后 25s 平均 DPS 应明显高于 20s（20s=${asc20.averageDPS}, 25s=${asc25.averageDPS}）`
+  );
+
+  // 4. 禁忌雕像将护盾永久转为最大生命值
+  const idolWithCrown = simulateTankCombat(
+    tankHero,
+    2,
+    [TANK_ITEM_MAP.art_forbidden_idol, TANK_ITEM_MAP.crownguard, TANK_ITEM_MAP.art_lightshield],
+    DEFAULT_TANK_CONTEXT,
+    false
+  );
+  const baseWithCrown = simulateTankCombat(
+    tankHero,
+    2,
+    [TANK_ITEM_MAP.warmogs, TANK_ITEM_MAP.crownguard, TANK_ITEM_MAP.gargoyle],
+    DEFAULT_TANK_CONTEXT,
+    false
+  );
+  assert.ok(
+    idolWithCrown.finalStats.maxHP > (tankHero.baseHP?.[1] ?? 1400) + 1200,
+    `禁忌雕像应把护盾转化为可观的永久最大生命值（实际=${idolWithCrown.finalStats.maxHP}，对比=${baseWithCrown.finalStats.maxHP}）`
+  );
+
+  // 5. 黎明圣盾 + 黄昏圣盾联动触发 1 秒高频偷抗
+  const dawnOnly = simulateTankCombat(
+    tankHero,
+    2,
+    [TANK_ITEM_MAP.art_dawn_shield, TANK_ITEM_MAP.warmogs, TANK_ITEM_MAP.steadfast],
+    DEFAULT_TANK_CONTEXT,
+    false
+  );
+  const dawnAndDusk = simulateTankCombat(
+    tankHero,
+    2,
+    [TANK_ITEM_MAP.art_dawn_shield, TANK_ITEM_MAP.art_dusk_shield, TANK_ITEM_MAP.steadfast],
+    DEFAULT_TANK_CONTEXT,
+    false
+  );
+  assert.ok(
+    dawnAndDusk.finalStats.effectiveArmor > dawnOnly.finalStats.effectiveArmor + 15,
+    `黎明+黄昏双圣盾联动应大幅提高偷取护甲（单黎明=${dawnOnly.finalStats.effectiveArmor}, 双圣盾=${dawnAndDusk.finalStats.effectiveArmor}）`
+  );
+});
+
+test('优化器严格遵守品阶配额（默认至多1件光明/1件神器）与锁定特殊装覆盖规则', () => {
+  const hero = SAMPLE_HEROES.find((h) => !h.isTank) ?? SAMPLE_HEROES[0];
+
+  const radOpt = rankAllBuilds(hero, 2, ALL_DPS_ITEMS, DEFAULT_COMBAT_CONTEXT, {
+    lockedItemIds: [],
+    requireSustain: false,
+    allowDuplicateNonUnique: true,
+    poolMode: 'radiant',
+    unlimitedSpecial: false,
+    topN: 10,
+  });
+  for (const b of radOpt.topBuilds) {
+    const radCount = b.itemIds.filter((id) => ITEM_MAP[id]?.tier === 'radiant').length;
+    const artCount = b.itemIds.filter((id) => ITEM_MAP[id]?.tier === 'artifact').length;
+    assert.ok(radCount <= 1, `含光明装默认模式每套至多 1 件光明装，实际 ${radCount}`);
+    assert.equal(artCount, 0, '含光明装模式不应混入奥恩神器');
+  }
+
+  // 在普通模式下手动锁定 1 件奥恩神器（鱼骨头），其余 2 槽应自动匹配普通成装
+  const lockedArtOpt = rankAllBuilds(hero, 2, ALL_DPS_ITEMS, DEFAULT_COMBAT_CONTEXT, {
+    lockedItemIds: ['art_fishbones'],
+    requireSustain: false,
+    allowDuplicateNonUnique: true,
+    poolMode: 'standard',
+    unlimitedSpecial: false,
+    topN: 5,
+  });
+  assert.ok(lockedArtOpt.topBuilds.length > 0);
+  for (const b of lockedArtOpt.topBuilds) {
+    assert.ok(b.itemIds.includes('art_fishbones'), '必须保留锁定的鱼骨头');
+    const stdCount = b.itemIds.filter((id) => ITEM_MAP[id]?.tier === 'standard').length;
+    assert.equal(stdCount, 2, '锁定1件奥恩神器后，普通模式其余2槽应为普通成装');
   }
 });
