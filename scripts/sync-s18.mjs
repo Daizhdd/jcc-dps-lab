@@ -202,7 +202,7 @@ async function main() {
     nameCounts.set(c.displayName, (nameCounts.get(c.displayName) || 0) + 1);
   }
 
-  const heroes = playable.map((raw) => {
+  const rawHeroes = playable.map((raw) => {
     const cost = Number(raw.price);
     const baseAD = parseStarTriple(raw.attackData, raw.attack, 1.5, 2.25);
     const baseHP = parseStarTriple(raw.lifeData, raw.life, 1.8, 3.24);
@@ -264,6 +264,123 @@ async function main() {
       ...(profile.skillBuff ? { skillBuff: profile.skillBuff } : {}),
     };
   });
+
+  /**
+   * 收口多形态英雄（如 S18 5 费大元素使拉克丝的 9 个羁绊变体）：
+   * 首页图鉴只保留 1 张本体卡片，所有元素变体挂载到 variants 中并在详情页切换 + 真算数值差异！
+   */
+  const inferVariantProfile = (variantLabel, baseHero, variantHero) => {
+    const baseDmg = baseHero.skillBaseDamage;
+    const scaleDmg = (mult) => baseDmg.map((v) => Math.round(v * mult));
+
+    if (variantLabel.includes('魔女')) {
+      return {
+        effectSummary: '激光命中永久削减 30% 双抗（自带穿透，可省法穿棒格子！）',
+        innateEffects: { innateMRShred: 0.3, innateArmorSunder: 0.3 },
+      };
+    }
+    if (variantLabel.includes('月蚀')) {
+      return {
+        effectSummary: '激光命中施加易损，全期附带 +18% 独立伤害增幅',
+        innateEffects: { bonusDmgAmp: 0.18 },
+      };
+    }
+    if (variantLabel.includes('灵魂莲华')) {
+      return {
+        effectSummary: '对首个命中目标爆发强化，技能基础伤害 +22%',
+        skillBaseDamage: scaleDmg(1.22),
+      };
+    }
+    if (variantLabel.includes('日蚀')) {
+      return {
+        effectSummary: '自带额外技能伤害与三星放大（+10% 技能基伤 / +15% 增伤）',
+        skillBaseDamage: scaleDmg(1.1),
+        innateEffects: { bonusDmgAmp: 0.15 },
+      };
+    }
+    if (variantLabel.includes('地狱火')) {
+      return {
+        effectSummary: '参与击杀回蓝，按实战期望折算每次施法返还 +15 法力（高频连发）',
+        innateEffects: { castManaRefund: 15 },
+      };
+    }
+    if (variantLabel.includes('野兽')) {
+      return {
+        effectSummary: '施放技能后获得 5 秒 +45% 攻速，普攻回蓝循环大幅提速',
+        skillBuff: { bonusAS: 0.45, duration: 5.0 },
+      };
+    }
+    if (variantLabel.includes('花仙子')) {
+      return {
+        effectSummary: '按技能伤害高额治疗血量最低友军（自带 25% 续航奶前排）',
+        innateEffects: { innateOmnivamp: 0.25 },
+      };
+    }
+    if (variantLabel.includes('永恒之森')) {
+      return {
+        effectSummary: '每次施法为全队永久增加最大生命值（团队坦度增益）',
+        innateEffects: { hpPerCast: 120 },
+      };
+    }
+    if (variantLabel.includes('黑荆棘')) {
+      return {
+        effectSummary: '激光命中附带群体眩晕控制（偏向强控功能型，伤害面板同默认）',
+      };
+    }
+    return {
+      effectSummary: variantHero.skillDesc.slice(0, 48),
+    };
+  };
+
+  const baseByName = new Map(rawHeroes.map((h) => [h.name, h]));
+  const variantGroups = new Map();
+  const foldedVariantIds = new Set();
+
+  for (const h of rawHeroes) {
+    const m = h.name.match(/^(.+?)\s*\((.+?)\)$/);
+    if (m) {
+      const baseName = m[1].trim();
+      const variantLabel = m[2].trim();
+      const baseHero = baseByName.get(baseName);
+      if (baseHero) {
+        foldedVariantIds.add(h.id);
+        if (!variantGroups.has(baseHero.id)) variantGroups.set(baseHero.id, []);
+        const vp = inferVariantProfile(variantLabel, baseHero, h);
+        variantGroups.get(baseHero.id).push({
+          id: h.id,
+          label: variantLabel,
+          fullName: h.name,
+          traits: h.traits,
+          avatarUrl: h.avatarUrl,
+          skillDesc: h.skillDesc,
+          effectSummary: vp.effectSummary,
+          ...(vp.skillBaseDamage ? { skillBaseDamage: vp.skillBaseDamage } : {}),
+          ...(vp.skillBuff ? { skillBuff: vp.skillBuff } : {}),
+          ...(vp.innateEffects ? { innateEffects: vp.innateEffects } : {}),
+        });
+      }
+    }
+  }
+
+  const heroes = rawHeroes
+    .filter((h) => !foldedVariantIds.has(h.id))
+    .map((h) => {
+      const subVariants = variantGroups.get(h.id);
+      if (!subVariants || subVariants.length === 0) return h;
+      const defaultVariant = {
+        id: `${h.id}_base`,
+        label: '默认',
+        fullName: h.name,
+        traits: h.traits,
+        avatarUrl: h.avatarUrl,
+        skillDesc: h.skillDesc,
+        effectSummary: '大元素使基础形态：施放激光并为同羁绊友军提供法力',
+      };
+      return {
+        ...h,
+        variants: [defaultVariant, ...subVariants],
+      };
+    });
 
   // 匹配核心普通成装 + 光明装(type=3) + 奥恩神器(type=6/7) 官方高清图标
   const equipIconByTypeAndName = new Map();

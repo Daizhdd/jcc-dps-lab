@@ -17,6 +17,34 @@ export interface SkillBuff {
   duration: number;
 }
 
+export interface HeroInnateEffects {
+  /** 形态自带额外独立增伤（如月蚀易损、日蚀增伤） */
+  bonusDmgAmp?: number;
+  /** 形态自带魔抗削减（如魔女拉克丝） */
+  innateMRShred?: number;
+  /** 形态自带护甲削减 */
+  innateArmorSunder?: number;
+  /** 形态自带施法返还/击杀期望回蓝（如地狱火拉克丝） */
+  castManaRefund?: number;
+  /** 形态自带续航/吸血等效（如花仙子拉克丝） */
+  innateOmnivamp?: number;
+  /** 每次施法永久提升最大生命值（如永恒之森拉克丝） */
+  hpPerCast?: number;
+}
+
+export interface HeroVariant {
+  id: string;
+  label: string;
+  fullName: string;
+  traits: string[];
+  avatarUrl?: string;
+  skillDesc: string;
+  effectSummary: string;
+  skillBaseDamage?: [number, number, number];
+  skillBuff?: SkillBuff;
+  innateEffects?: HeroInnateEffects;
+}
+
 export interface HeroDefinition {
   id: string;
   chessId?: string;
@@ -69,6 +97,10 @@ export interface HeroDefinition {
   manaLock: number;
   /** 可选：技能附带自身增益（如攻速/附伤类英雄） */
   skillBuff?: SkillBuff;
+  /** 可选：英雄/形态自带的内置战斗特效 */
+  innateEffects?: HeroInnateEffects;
+  /** 可选：多形态英雄（如 S18 大元素使拉克丝）的可切换形态列表 */
+  variants?: HeroVariant[];
 }
 
 export interface ItemEffects {

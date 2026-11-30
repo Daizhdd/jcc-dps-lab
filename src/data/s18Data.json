@@ -2,7 +2,7 @@
   "season": "2026.S18",
   "version": "16.22",
   "updatedAt": "2026-11-04 16:57:45",
-  "totalHeroes": 74,
+  "totalHeroes": 65,
   "equipIconMap": {
     "guinsoo": "https://game.gtimg.cn/images/lol/act/img/tft/equip/93124.png",
     "infinity_edge": "https://game.gtimg.cn/images/lol/act/img/tft/equip/93153.png",
@@ -423,578 +423,161 @@
       "tankSkillHpRatio": 0,
       "defaultSkillTargets": 1,
       "castTime": 0.6,
-      "manaLock": 0.8
-    },
-    {
-      "id": "s18_100363",
-      "chessId": "100363",
-      "name": "拉克丝 (地狱火)",
-      "title": "地狱火 · 自然之力！大元素使",
-      "traits": [
-        "地狱火",
-        "自然之力！大元素使"
-      ],
-      "role": "魔法术师",
-      "isTank": false,
-      "cost": 5,
-      "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_inferno_square.tft_set18.png",
-      "archetype": "ap_caster",
-      "archetypeLabel": "魔法术师",
-      "popularBuildIds": [
-        "shojin",
-        "jeweled_gauntlet",
-        "nashor"
-      ],
-      "baseAD": [
-        40,
-        60,
-        90
-      ],
-      "baseHP": [
-        900,
-        1620,
-        2916
-      ],
-      "baseArmor": 45,
-      "baseMR": 45,
-      "baseAS": 0.8,
-      "startMana": 20,
-      "maxMana": 70,
-      "skillName": "终极闪光",
-      "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【地狱火】加成：每次参与击杀回复法力值。",
-      "skillDamageType": "magic",
-      "skillBaseDamage": [
-        339,
-        509,
-        1695
-      ],
-      "skillADRatio": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillShield": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHeal": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHpRatio": 0,
-      "defaultSkillTargets": 2,
-      "castTime": 0.6,
-      "manaLock": 0.8
-    },
-    {
-      "id": "s18_100370",
-      "chessId": "100370",
-      "name": "拉克丝 (黑荆棘)",
-      "title": "黑荆棘 · 自然之力！大元素使",
-      "traits": [
-        "黑荆棘",
-        "自然之力！大元素使"
-      ],
-      "role": "魔法术师",
-      "isTank": false,
-      "cost": 5,
-      "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_blackthorn_square.tft_set18.png",
-      "archetype": "ap_caster",
-      "archetypeLabel": "魔法术师",
-      "popularBuildIds": [
-        "shojin",
-        "jeweled_gauntlet",
-        "nashor"
-      ],
-      "baseAD": [
-        40,
-        60,
-        90
-      ],
-      "baseHP": [
-        900,
-        1620,
-        2916
-      ],
-      "baseArmor": 45,
-      "baseMR": 45,
-      "baseAS": 0.8,
-      "startMana": 20,
-      "maxMana": 70,
-      "skillName": "终极闪光",
-      "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【黑荆棘】加成：对命中的目标们造成秒晕眩。",
-      "skillDamageType": "magic",
-      "skillBaseDamage": [
-        339,
-        509,
-        1695
-      ],
-      "skillADRatio": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillShield": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHeal": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHpRatio": 0,
-      "defaultSkillTargets": 2,
-      "castTime": 0.6,
-      "manaLock": 0.8
-    },
-    {
-      "id": "s18_100362",
-      "chessId": "100362",
-      "name": "拉克丝 (花仙子)",
-      "title": "花仙子 · 自然之力！大元素使",
-      "traits": [
-        "花仙子",
-        "自然之力！大元素使"
-      ],
-      "role": "魔法术师",
-      "isTank": false,
-      "cost": 5,
-      "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_fae_square.tft_set18.png",
-      "archetype": "ap_caster",
-      "archetypeLabel": "魔法术师",
-      "popularBuildIds": [
-        "shojin",
-        "jeweled_gauntlet",
-        "nashor"
-      ],
-      "baseAD": [
-        40,
-        60,
-        90
-      ],
-      "baseHP": [
-        900,
-        1620,
-        2916
-      ],
-      "baseArmor": 45,
-      "baseMR": 45,
-      "baseAS": 0.8,
-      "startMana": 20,
-      "maxMana": 70,
-      "skillName": "终极闪光",
-      "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【花仙子】加成：治疗生命值百分比最低的那个友军，数额相当于这个技能的造成伤害。",
-      "skillDamageType": "magic",
-      "skillBaseDamage": [
-        339,
-        509,
-        1695
-      ],
-      "skillADRatio": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillShield": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHeal": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHpRatio": 0,
-      "defaultSkillTargets": 2,
-      "castTime": 0.6,
-      "manaLock": 0.8
-    },
-    {
-      "id": "s18_100371",
-      "chessId": "100371",
-      "name": "拉克丝 (灵魂莲华)",
-      "title": "灵魂莲华 · 自然之力！大元素使",
-      "traits": [
-        "灵魂莲华",
-        "自然之力！大元素使"
-      ],
-      "role": "魔法术师",
-      "isTank": false,
-      "cost": 5,
-      "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_blossom_square.tft_set18.png",
-      "archetype": "ap_caster",
-      "archetypeLabel": "魔法术师",
-      "popularBuildIds": [
-        "shojin",
-        "jeweled_gauntlet",
-        "nashor"
-      ],
-      "baseAD": [
-        40,
-        60,
-        90
-      ],
-      "baseHP": [
-        900,
-        1620,
-        2916
-      ],
-      "baseArmor": 45,
-      "baseMR": 45,
-      "baseAS": 0.8,
-      "startMana": 20,
-      "maxMana": 70,
-      "skillName": "终极闪光",
-      "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【灵魂莲华】加成：对命中的第一个目标造成额外伤害。",
-      "skillDamageType": "magic",
-      "skillBaseDamage": [
-        339,
-        509,
-        1695
-      ],
-      "skillADRatio": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillShield": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHeal": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHpRatio": 0,
-      "defaultSkillTargets": 2,
-      "castTime": 0.6,
-      "manaLock": 0.8
-    },
-    {
-      "id": "s18_100360",
-      "chessId": "100360",
-      "name": "拉克丝 (魔女)",
-      "title": "魔女 · 自然之力！大元素使",
-      "traits": [
-        "魔女",
-        "自然之力！大元素使"
-      ],
-      "role": "魔法术师",
-      "isTank": false,
-      "cost": 5,
-      "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_coven_square.tft_set18.png",
-      "archetype": "ap_caster",
-      "archetypeLabel": "魔法术师",
-      "popularBuildIds": [
-        "shojin",
-        "jeweled_gauntlet",
-        "nashor"
-      ],
-      "baseAD": [
-        40,
-        60,
-        90
-      ],
-      "baseHP": [
-        900,
-        1620,
-        2916
-      ],
-      "baseArmor": 45,
-      "baseMR": 45,
-      "baseAS": 0.8,
-      "startMana": 20,
-      "maxMana": 70,
-      "skillName": "终极闪光",
-      "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【魔女】加成：对命中的目标们造成持续至战斗结束的护甲与魔抗削减。",
-      "skillDamageType": "magic",
-      "skillBaseDamage": [
-        339,
-        509,
-        1695
-      ],
-      "skillADRatio": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillShield": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHeal": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHpRatio": 0,
-      "defaultSkillTargets": 2,
-      "castTime": 0.6,
-      "manaLock": 0.8
-    },
-    {
-      "id": "s18_100366",
-      "chessId": "100366",
-      "name": "拉克丝 (日蚀骑士)",
-      "title": "日蚀骑士 · 自然之力！大元素使",
-      "traits": [
-        "日蚀骑士",
-        "自然之力！大元素使"
-      ],
-      "role": "魔法术师",
-      "isTank": false,
-      "cost": 5,
-      "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_sunbeam_square.tft_set18.png",
-      "archetype": "ap_caster",
-      "archetypeLabel": "魔法术师",
-      "popularBuildIds": [
-        "shojin",
-        "jeweled_gauntlet",
-        "nashor"
-      ],
-      "baseAD": [
-        40,
-        60,
-        90
-      ],
-      "baseHP": [
-        900,
-        1620,
-        2916
-      ],
-      "baseArmor": 45,
-      "baseMR": 45,
-      "baseAS": 0.8,
-      "startMana": 20,
-      "maxMana": 70,
-      "skillName": "终极闪光",
-      "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【日蚀骑士】加成：造成额外伤害。每登场1名不同的3星弈子，就会造成额外伤害。",
-      "skillDamageType": "magic",
-      "skillBaseDamage": [
-        339,
-        509,
-        1695
-      ],
-      "skillADRatio": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillShield": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHeal": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHpRatio": 0,
-      "defaultSkillTargets": 2,
-      "castTime": 0.6,
-      "manaLock": 0.8
-    },
-    {
-      "id": "s18_100365",
-      "chessId": "100365",
-      "name": "拉克丝 (野兽之灵)",
-      "title": "野兽之灵 · 自然之力！大元素使",
-      "traits": [
-        "野兽之灵",
-        "自然之力！大元素使"
-      ],
-      "role": "魔法术师",
-      "isTank": false,
-      "cost": 5,
-      "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_primal_square.tft_set18.png",
-      "archetype": "ap_caster",
-      "archetypeLabel": "魔法术师",
-      "popularBuildIds": [
-        "shojin",
-        "jeweled_gauntlet",
-        "nashor"
-      ],
-      "baseAD": [
-        40,
-        60,
-        90
-      ],
-      "baseHP": [
-        900,
-        1620,
-        2916
-      ],
-      "baseArmor": 45,
-      "baseMR": 45,
-      "baseAS": 0.8,
-      "startMana": 20,
-      "maxMana": 70,
-      "skillName": "终极闪光",
-      "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【野兽之灵】加成：在技能施放后获得持续秒的攻击速度。",
-      "skillDamageType": "magic",
-      "skillBaseDamage": [
-        339,
-        509,
-        1695
-      ],
-      "skillADRatio": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillShield": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHeal": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHpRatio": 0,
-      "defaultSkillTargets": 2,
-      "castTime": 0.6,
       "manaLock": 0.8,
-      "skillBuff": {
-        "bonusAS": 0.35,
-        "duration": 4.5
-      }
-    },
-    {
-      "id": "s18_100361",
-      "chessId": "100361",
-      "name": "拉克丝 (永恒之森)",
-      "title": "永恒之森 · 自然之力！大元素使",
-      "traits": [
-        "永恒之森",
-        "自然之力！大元素使"
-      ],
-      "role": "魔法术师",
-      "isTank": false,
-      "cost": 5,
-      "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_elderwood_square.tft_set18.png",
-      "archetype": "ap_caster",
-      "archetypeLabel": "魔法术师",
-      "popularBuildIds": [
-        "shojin",
-        "jeweled_gauntlet",
-        "nashor"
-      ],
-      "baseAD": [
-        40,
-        60,
-        90
-      ],
-      "baseHP": [
-        900,
-        1620,
-        2916
-      ],
-      "baseArmor": 45,
-      "baseMR": 45,
-      "baseAS": 0.8,
-      "startMana": 20,
-      "maxMana": 70,
-      "skillName": "终极闪光",
-      "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【永恒之森】加成：施放时为所有友军提供持续至战斗结束的最大生命值提升。",
-      "skillDamageType": "magic",
-      "skillBaseDamage": [
-        339,
-        509,
-        1695
-      ],
-      "skillADRatio": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillShield": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHeal": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHpRatio": 0,
-      "defaultSkillTargets": 2,
-      "castTime": 0.6,
-      "manaLock": 0.8
-    },
-    {
-      "id": "s18_100364",
-      "chessId": "100364",
-      "name": "拉克丝 (月蚀骑士)",
-      "title": "月蚀骑士 · 自然之力！大元素使",
-      "traits": [
-        "月蚀骑士",
-        "自然之力！大元素使"
-      ],
-      "role": "魔法术师",
-      "isTank": false,
-      "cost": 5,
-      "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_moonbeam_square.tft_set18.png",
-      "archetype": "ap_caster",
-      "archetypeLabel": "魔法术师",
-      "popularBuildIds": [
-        "shojin",
-        "jeweled_gauntlet",
-        "nashor"
-      ],
-      "baseAD": [
-        40,
-        60,
-        90
-      ],
-      "baseHP": [
-        900,
-        1620,
-        2916
-      ],
-      "baseArmor": 45,
-      "baseMR": 45,
-      "baseAS": 0.8,
-      "startMana": 20,
-      "maxMana": 70,
-      "skillName": "终极闪光",
-      "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【月蚀骑士】加成：对命中的敌人们施加持续秒的%易损。 易损：提升受到的伤害",
-      "skillDamageType": "magic",
-      "skillBaseDamage": [
-        339,
-        509,
-        1695
-      ],
-      "skillADRatio": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillShield": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHeal": [
-        0,
-        0,
-        0
-      ],
-      "tankSkillHpRatio": 0,
-      "defaultSkillTargets": 2,
-      "castTime": 0.6,
-      "manaLock": 0.8
+      "variants": [
+        {
+          "id": "s18_100369_base",
+          "label": "默认",
+          "fullName": "拉克丝",
+          "traits": [
+            "自然之力！大元素使"
+          ],
+          "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_square.tft_set18.png",
+          "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向最大的敌群发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减。",
+          "effectSummary": "大元素使基础形态：施放激光并为同羁绊友军提供法力"
+        },
+        {
+          "id": "s18_100363",
+          "label": "地狱火",
+          "fullName": "拉克丝 (地狱火)",
+          "traits": [
+            "地狱火",
+            "自然之力！大元素使"
+          ],
+          "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_inferno_square.tft_set18.png",
+          "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【地狱火】加成：每次参与击杀回复法力值。",
+          "effectSummary": "参与击杀回蓝，按实战期望折算每次施法返还 +15 法力（高频连发）",
+          "innateEffects": {
+            "castManaRefund": 15
+          }
+        },
+        {
+          "id": "s18_100370",
+          "label": "黑荆棘",
+          "fullName": "拉克丝 (黑荆棘)",
+          "traits": [
+            "黑荆棘",
+            "自然之力！大元素使"
+          ],
+          "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_blackthorn_square.tft_set18.png",
+          "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【黑荆棘】加成：对命中的目标们造成秒晕眩。",
+          "effectSummary": "激光命中附带群体眩晕控制（偏向强控功能型，伤害面板同默认）"
+        },
+        {
+          "id": "s18_100362",
+          "label": "花仙子",
+          "fullName": "拉克丝 (花仙子)",
+          "traits": [
+            "花仙子",
+            "自然之力！大元素使"
+          ],
+          "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_fae_square.tft_set18.png",
+          "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【花仙子】加成：治疗生命值百分比最低的那个友军，数额相当于这个技能的造成伤害。",
+          "effectSummary": "按技能伤害高额治疗血量最低友军（自带 25% 续航奶前排）",
+          "innateEffects": {
+            "innateOmnivamp": 0.25
+          }
+        },
+        {
+          "id": "s18_100371",
+          "label": "灵魂莲华",
+          "fullName": "拉克丝 (灵魂莲华)",
+          "traits": [
+            "灵魂莲华",
+            "自然之力！大元素使"
+          ],
+          "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_blossom_square.tft_set18.png",
+          "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【灵魂莲华】加成：对命中的第一个目标造成额外伤害。",
+          "effectSummary": "对首个命中目标爆发强化，技能基础伤害 +22%",
+          "skillBaseDamage": [
+            608,
+            911,
+            3038
+          ]
+        },
+        {
+          "id": "s18_100360",
+          "label": "魔女",
+          "fullName": "拉克丝 (魔女)",
+          "traits": [
+            "魔女",
+            "自然之力！大元素使"
+          ],
+          "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_coven_square.tft_set18.png",
+          "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【魔女】加成：对命中的目标们造成持续至战斗结束的护甲与魔抗削减。",
+          "effectSummary": "激光命中永久削减 30% 双抗（自带穿透，可省法穿棒格子！）",
+          "innateEffects": {
+            "innateMRShred": 0.3,
+            "innateArmorSunder": 0.3
+          }
+        },
+        {
+          "id": "s18_100366",
+          "label": "日蚀骑士",
+          "fullName": "拉克丝 (日蚀骑士)",
+          "traits": [
+            "日蚀骑士",
+            "自然之力！大元素使"
+          ],
+          "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_sunbeam_square.tft_set18.png",
+          "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【日蚀骑士】加成：造成额外伤害。每登场1名不同的3星弈子，就会造成额外伤害。",
+          "effectSummary": "自带额外技能伤害与三星放大（+10% 技能基伤 / +15% 增伤）",
+          "skillBaseDamage": [
+            548,
+            822,
+            2739
+          ],
+          "innateEffects": {
+            "bonusDmgAmp": 0.15
+          }
+        },
+        {
+          "id": "s18_100365",
+          "label": "野兽之灵",
+          "fullName": "拉克丝 (野兽之灵)",
+          "traits": [
+            "野兽之灵",
+            "自然之力！大元素使"
+          ],
+          "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_primal_square.tft_set18.png",
+          "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【野兽之灵】加成：在技能施放后获得持续秒的攻击速度。",
+          "effectSummary": "施放技能后获得 5 秒 +45% 攻速，普攻回蓝循环大幅提速",
+          "skillBuff": {
+            "bonusAS": 0.45,
+            "duration": 5
+          }
+        },
+        {
+          "id": "s18_100361",
+          "label": "永恒之森",
+          "fullName": "拉克丝 (永恒之森)",
+          "traits": [
+            "永恒之森",
+            "自然之力！大元素使"
+          ],
+          "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_elderwood_square.tft_set18.png",
+          "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【永恒之森】加成：施放时为所有友军提供持续至战斗结束的最大生命值提升。",
+          "effectSummary": "每次施法为全队永久增加最大生命值（团队坦度增益）",
+          "innateEffects": {
+            "hpPerCast": 120
+          }
+        },
+        {
+          "id": "s18_100364",
+          "label": "月蚀骑士",
+          "fullName": "拉克丝 (月蚀骑士)",
+          "traits": [
+            "月蚀骑士",
+            "自然之力！大元素使"
+          ],
+          "avatarUrl": "https://game.gtimg.cn/images/lol/act/img/tft/original-image/tft18_lux_moonbeam_square.tft_set18.png",
+          "skillDesc": "被动：施放时，所有与【拉克丝】拥有同一羁绊的己方弈子获得[AP]法力值。 主动：向敌人最多的那条直线发射一道激光，造成[AP]魔法伤害，每命中一个敌人，该伤害衰减(最低为)。 【月蚀骑士】加成：对命中的敌人们施加持续秒的%易损。 易损：提升受到的伤害",
+          "effectSummary": "激光命中施加易损，全期附带 +18% 独立伤害增幅",
+          "innateEffects": {
+            "bonusDmgAmp": 0.18
+          }
+        }
+      ]
     },
     {
       "id": "s18_100354",

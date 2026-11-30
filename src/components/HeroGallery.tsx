@@ -59,7 +59,10 @@ export function HeroGallery({
       if (roleFilter === 'ad' && (isTank || hero.archetype !== 'ad_as')) return false;
       if (roleFilter === 'ap' && (isTank || hero.archetype === 'ad_as')) return false;
       if (q) {
-        const text = `${hero.name} ${hero.title} ${hero.role ?? ''} ${(hero.traits ?? []).join(' ')}`.toLowerCase();
+        const variantText = (hero.variants ?? [])
+          .map((v) => `${v.label} ${v.traits.join(' ')}`)
+          .join(' ');
+        const text = `${hero.name} ${hero.title} ${hero.role ?? ''} ${(hero.traits ?? []).join(' ')} ${variantText}`.toLowerCase();
         if (!text.includes(q)) return false;
       }
       return true;
@@ -143,7 +146,12 @@ export function HeroGallery({
                 <HeroAvatar hero={hero} />
                 <div className="hero-tile-meta">
                   <div className="hero-tile-name-line">
-                    <span className="hero-tile-name">{hero.name}</span>
+                    <span className="hero-tile-name">
+                      {hero.name}
+                      {hero.variants && hero.variants.length > 1 && (
+                        <span className="hero-variant-count"> · {hero.variants.length}形态</span>
+                      )}
+                    </span>
                     <span className={`hero-tile-role ${isTank ? 'is-tank' : ''}`}>
                       {hero.archetypeLabel}
                     </span>

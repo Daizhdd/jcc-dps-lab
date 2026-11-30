@@ -55,7 +55,7 @@ async function main() {
   const outPath = path.join(ROOT, 'src', 'data', 's18GalleryCache.json');
   await fs.writeFile(outPath, JSON.stringify(cache), 'utf8');
   console.log(
-    `预计算缓存完成（输出+坦克双引擎）！74 英雄 x 3 星级耗时 ${Math.round(performance.now() - t0)}ms -> ${outPath}`
+    `预计算缓存完成（输出+坦克双引擎）！${ALL_HEROES.length} 英雄 x 3 星级耗时 ${Math.round(performance.now() - t0)}ms -> ${outPath}`
   );
 }
 

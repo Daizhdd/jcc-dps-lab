@@ -71,6 +71,7 @@ export function App() {
   const [unlimitedSpecial, setUnlimitedSpecial] = useState<boolean>(false);
   const [pickerTab, setPickerTab] = useState<ItemTier>('standard');
 
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const [activeSlotKey, setActiveSlotKey] = useState<string>('top1');
   const [showWorkbench, setShowWorkbench] = useState<boolean>(false);
   const [showHeroEditor, setShowHeroEditor] = useState<boolean>(false);
@@ -85,14 +86,37 @@ export function App() {
     else if (mode === 'standard') setPickerTab('standard');
   };
 
-  const hero = useMemo(
+  const baseHero = useMemo(
     () => heroes.find((h) => h.id === selectedHeroId) ?? heroes[0],
     [heroes, selectedHeroId]
   );
 
+  const activeVariant = useMemo(() => {
+    if (!baseHero.variants || baseHero.variants.length === 0) return null;
+    return (
+      baseHero.variants.find((v) => v.id === selectedVariantId) ?? baseHero.variants[0]
+    );
+  }, [baseHero, selectedVariantId]);
+
+  const hero = useMemo<HeroDefinition>(() => {
+    if (!activeVariant) return baseHero;
+    return {
+      ...baseHero,
+      name: activeVariant.fullName,
+      traits: activeVariant.traits,
+      title: activeVariant.traits.join(' · ') || baseHero.title,
+      avatarUrl: activeVariant.avatarUrl || baseHero.avatarUrl,
+      skillDesc: activeVariant.skillDesc,
+      skillBaseDamage: activeVariant.skillBaseDamage ?? baseHero.skillBaseDamage,
+      skillBuff: activeVariant.skillBuff ?? baseHero.skillBuff,
+      innateEffects: activeVariant.innateEffects,
+    };
+  }, [baseHero, activeVariant]);
+
   const handleOpenHero = (h: HeroDefinition) => {
     const isTank = Boolean(h.isTank || (h.role || '').includes('坦克'));
     setSelectedHeroId(h.id);
+    setSelectedVariantId(h.variants?.[0]?.id ?? null);
     setDetailMode(isTank ? 'tank' : 'dps');
     setLockedIds([]);
     setLockedTankIds([]);
@@ -521,6 +545,32 @@ export function App() {
                   <strong>{hero.skillName}：</strong>
                   {hero.skillDesc}
                 </p>
+                {baseHero.variants && baseHero.variants.length > 1 && activeVariant && (
+                  <div className="variant-bar">
+                    <div className="variant-pills" role="tablist" aria-label="英雄元素形态切换">
+                      {baseHero.variants.map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={v.id === activeVariant.id}
+                          className={`variant-pill ${v.id === activeVariant.id ? 'is-active' : ''}`}
+                          onClick={() => {
+                            setSelectedVariantId(v.id);
+                            setCustomDpsBuild(null);
+                            setCustomTankBuild(null);
+                          }}
+                        >
+                          {v.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="variant-note">
+                      <strong>当前形态机制：</strong>
+                      {activeVariant.effectSummary}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 

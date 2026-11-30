@@ -310,3 +310,44 @@ test('优化器严格遵守品阶配额（默认至多1件光明/1件神器）�
     assert.equal(stdCount, 2, '锁定1件奥恩神器后，普通模式其余2槽应为普通成装');
   }
 });
+
+test('大元素使拉克丝在图鉴中收口为单卡，且不同元素形态在模拟引擎中产生真实数值差异', () => {
+  const luxCards = SAMPLE_HEROES.filter((h) => h.name.includes('拉克丝'));
+  assert.equal(luxCards.length, 1, `首页图鉴应仅保留 1 张拉克丝卡片，当前 ${luxCards.length}`);
+
+  const lux = luxCards[0];
+  assert.ok(lux.variants && lux.variants.length === 10, '拉克丝应包含默认 + 9 种羁绊形态共 10 形态');
+
+  const items = [ITEM_MAP.shojin, ITEM_MAP.jeweled_gauntlet, ITEM_MAP.rabadon];
+  const baseSim = simulateCombat(lux, 2, items, DEFAULT_COMBAT_CONTEXT, false);
+
+  const coven = lux.variants.find((v) => v.label.includes('魔女'))!;
+  const covenHero = { ...lux, innateEffects: coven.innateEffects };
+  const covenSim = simulateCombat(covenHero, 2, items, DEFAULT_COMBAT_CONTEXT, false);
+  assert.ok(
+    covenSim.finalStats.effectiveMR < baseSim.finalStats.effectiveMR &&
+      covenSim.totalDamage > baseSim.totalDamage,
+    '魔女拉克丝自带削减魔抗，伤害应显著高于默认形态'
+  );
+
+  const inferno = lux.variants.find((v) => v.label.includes('地狱火'))!;
+  const infernoHero = { ...lux, innateEffects: inferno.innateEffects };
+  const infernoBase20 = simulateCombat(
+    lux,
+    2,
+    items,
+    { ...DEFAULT_COMBAT_CONTEXT, duration: 20 },
+    false
+  );
+  const infernoSim20 = simulateCombat(
+    infernoHero,
+    2,
+    items,
+    { ...DEFAULT_COMBAT_CONTEXT, duration: 20 },
+    false
+  );
+  assert.ok(
+    infernoSim20.castCount > infernoBase20.castCount,
+    `地狱火拉克丝回蓝加成应提升 20s 施法次数（默认=${infernoBase20.castCount}, 地狱火=${infernoSim20.castCount}）`
+  );
+});

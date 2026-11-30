@@ -368,9 +368,16 @@ export function simulateTankCombat(
       if (zhonyaRemaining <= 1e-6) {
         if (mana >= hero.maxMana && manaLockRemaining <= 1e-6) {
           castCount += 1;
-          mana = 0;
+          mana = Math.min(hero.maxMana, hero.innateEffects?.castManaRefund ?? 0);
           manaLockRemaining = Math.max(0.8, hero.manaLock);
           const apMult = (100 + bonusAP) / 100;
+
+          if (hero.innateEffects?.hpPerCast) {
+            const hpBoost = hero.innateEffects.hpPerCast;
+            maxHP += hpBoost;
+            hp += hpBoost;
+            totalShieldAndHeal += hpBoost;
+          }
 
           if (baseShieldSkill > 0) {
             grantShield(baseShieldSkill * apMult + maxHP * hpSkillRatio);

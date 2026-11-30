@@ -46,16 +46,17 @@ export function simulateCombat(
   const baseAS = hero.baseAS;
   const baseHP = hero.baseHP?.[starIdx] ?? [700, 1260, 2268][starIdx];
 
-  // 1. 汇总静态属性与装备特效
+  // 1. 汇总静态属性与装备特效（含英雄/形态自带机制）
+  const innate = hero.innateEffects;
   let bonusADPercent = ctx.traitADPercent;
   let bonusAP = ctx.traitAP;
   let bonusASPercent = ctx.traitASPercent;
   let bonusCritChance = ctx.traitCritChance;
   let bonusCritDamage = 0;
-  let baseDmgAmp = ctx.traitDmgAmp;
+  let baseDmgAmp = ctx.traitDmgAmp + (innate?.bonusDmgAmp ?? 0);
   let bonusStartMana = 0;
   let bonusHP = 0;
-  let omnivamp = 0;
+  let omnivamp = innate?.innateOmnivamp ?? 0;
 
   let canSpellCrit = ctx.hasJeweledLotus;
   let guinsooPerAttack = 0;
@@ -64,10 +65,13 @@ export function simulateCombat(
   let shojinMana = 0;
   let blueMaxManaReduce = 0;
   let blueManaRefund = 0;
+  const innateCastManaRefund = innate?.castManaRefund ?? 0;
   let archangelPer5s = 0;
   let nashorAS = 0;
-  let armorSunder = ctx.allySunder ? 0.3 : 0;
-  let mrShred = ctx.allyShred ? 0.3 : 0;
+  let armorSunder = Math.max(ctx.allySunder ? 0.3 : 0, innate?.innateArmorSunder ?? 0);
+  let mrShred = Math.max(ctx.allyShred ? 0.3 : 0, innate?.innateMRShred ?? 0);
+  const innateArmorSunder = (innate?.innateArmorSunder ?? 0) > 0;
+  const innateMRShred = (innate?.innateMRShred ?? 0) > 0;
   let burnRate = 0;
   let burnOnAttack = false;
   let burnOnSkill = false;
@@ -361,7 +365,7 @@ export function simulateCombat(
     // 检查是否满蓝且不在施法前摇中 -> 施放技能
     if (castRemaining <= 1e-6 && mana >= effectiveMaxMana) {
       castCount += 1;
-      mana = blueManaRefund;
+      mana = Math.min(effectiveMaxMana, blueManaRefund + innateCastManaRefund);
       castRemaining = hero.castTime;
       manaLockRemaining = Math.max(hero.castTime, hero.manaLock);
       attackCooldown = Math.max(attackCooldown, hero.castTime);
@@ -389,8 +393,12 @@ export function simulateCombat(
       const rawSkillAD = hero.skillADRatio[starIdx] * effectiveAD;
       const singleTargetRaw = (rawSkillBase + rawSkillAD) * skillCritMult * dmgAmpMult;
 
-      if (hero.skillDamageType === 'physical' && armorSunder > 0) sunderActive = true;
-      if (hero.skillDamageType === 'magic' && mrShred > 0) shredActive = true;
+      if ((hero.skillDamageType === 'physical' || innateArmorSunder) && armorSunder > 0) {
+        sunderActive = true;
+      }
+      if ((hero.skillDamageType === 'magic' || innateMRShred) && mrShred > 0) {
+        shredActive = true;
+      }
       if (burnOnSkill && burnRate > 0) burnRemaining = 10.0;
 
       const dealt = applyMitigation(singleTargetRaw, hero.skillDamageType) * targets;
