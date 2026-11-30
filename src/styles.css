@@ -99,13 +99,15 @@ select {
 .brand-emblem {
   width: 34px;
   height: 34px;
-  border-radius: 8px;
-  background: linear-gradient(145deg, #e7c272, #a97824);
-  color: #0b0e13;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  transition: transform 200ms var(--ease-out);
+}
+
+.brand-mark:hover .brand-emblem {
+  transform: scale(1.06);
 }
 
 .brand-wordmark {

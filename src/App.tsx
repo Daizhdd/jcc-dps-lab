@@ -6,7 +6,6 @@ import {
   RotateCcw,
   Search,
   Sliders,
-  Swords,
 } from 'lucide-react';
 import {
   ALL_DPS_ITEMS,
@@ -39,6 +38,7 @@ import type {
   RankedBuild,
   StarLevel,
 } from './engine/types.ts';
+import { BrandLogo } from './components/BrandLogo.tsx';
 import { DpsChart, type ChartSeries } from './components/DpsChart.tsx';
 import { HeroAvatar } from './components/HeroAvatar.tsx';
 import { HeroGallery } from './components/HeroGallery.tsx';
@@ -429,7 +429,7 @@ export function App() {
             onClick={() => setView('gallery')}
           >
             <span className="brand-emblem">
-              <Swords size={18} />
+              <BrandLogo size={32} />
             </span>
             <div>
               <div className="brand-wordmark">铲铲数值实验室</div>
