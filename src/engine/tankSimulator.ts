@@ -216,9 +216,11 @@ export function simulateTankCombat(
 
   let hp = maxHP;
   let shield = 0;
+  /** 冕卫开局护盾剩余量（遵循最早到期护盾优先承伤，第 8 秒未消耗完部分强制失效清除） */
+  let startShieldRemaining = 0;
   let totalShieldAndHeal = 0;
 
-  const grantShield = (amount: number) => {
+  const grantShield = (amount: number, isStartShield = false) => {
     if (amount <= 0) return;
     if (forbiddenIdolRatio > 0) {
       const convertedHp = amount * forbiddenIdolRatio;
@@ -226,15 +228,17 @@ export function simulateTankCombat(
       maxHP += convertedHp;
       hp += convertedHp;
       shield += remainShield;
+      if (isStartShield) startShieldRemaining += remainShield;
       totalShieldAndHeal += amount;
     } else {
       shield += amount;
+      if (isStartShield) startShieldRemaining += amount;
       totalShieldAndHeal += amount;
     }
   };
 
   if (startShieldRatio > 0) {
-    grantShield(Math.round(maxHP * startShieldRatio));
+    grantShield(Math.round(maxHP * startShieldRatio), true);
   }
 
   const startShieldExpiresAt = startShieldRatio > 0 ? 8.0 : 0;
@@ -255,7 +259,7 @@ export function simulateTankCombat(
   let nextLightshieldTick = lightshieldInterval > 0 ? lightshieldInterval : 999;
 
   let mana = Math.min(hero.maxMana, hero.startMana + startManaBonus);
-  let attackCooldown = 0;
+  let attackCooldown = TICK_DT;
   let manaLockRemaining = 0;
   let next2sTick = 2.0;
   let next1sTick = 1.0;
@@ -289,16 +293,26 @@ export function simulateTankCombat(
     const t = step * TICK_DT;
 
     if (alive) {
-      if (attackCooldown > 0) attackCooldown = Math.max(0, attackCooldown - TICK_DT);
+      if (zhonyaRemaining > 1e-6) {
+        attackCooldown = Math.max(0, attackCooldown - TICK_DT);
+      } else {
+        attackCooldown -= TICK_DT;
+      }
       if (manaLockRemaining > 0) manaLockRemaining = Math.max(0, manaLockRemaining - TICK_DT);
 
       if (manaPerSec > 0 && manaLockRemaining <= 1e-6) {
         mana = Math.min(hero.maxMana, mana + manaPerSec * TICK_DT);
       }
 
-      // 冕卫 8 秒护盾到期转法强
-      if (startShieldExpiresAt > 0 && t >= startShieldExpiresAt && !crownguardTriggered) {
+      // 冕卫 8 秒护盾到期：精准扣掉未消耗完的开局护盾，同时触发到期法强加成
+      if (startShieldExpiresAt > 0 && t + 1e-6 >= startShieldExpiresAt && !crownguardTriggered) {
         crownguardTriggered = true;
+        if (startShieldRemaining > 0) {
+          const expired = Math.min(shield, startShieldRemaining);
+          shield = Math.max(0, shield - expired);
+          totalShieldAndHeal = Math.max(0, totalShieldAndHeal - expired);
+          startShieldRemaining = 0;
+        }
         bonusAP += crownguardPostAP;
       }
 
@@ -389,7 +403,7 @@ export function simulateTankCombat(
             totalShieldAndHeal += actualHeal;
           }
         } else if (attackCooldown <= 1e-6) {
-          attackCooldown = 1 / hero.baseAS;
+          attackCooldown = Math.max(-TICK_DT, attackCooldown) + 1 / hero.baseAS;
           if (manaLockRemaining <= 1e-6) {
             mana = Math.min(hero.maxMana, mana + 10);
           }
@@ -426,11 +440,19 @@ export function simulateTankCombat(
           mana = Math.min(hero.maxMana, mana + hitMana);
         }
 
-        // 先扣护盾再扣血
+        // 先扣护盾再扣血（优先扣除最早到期的冕卫开局护盾；破盾瞬间即刻触发法强加成）
         let remDmg = postMitDamage;
         if (shield > 0) {
           const absorbed = Math.min(shield, remDmg);
           shield -= absorbed;
+          if (startShieldRemaining > 0) {
+            startShieldRemaining = Math.max(0, startShieldRemaining - absorbed);
+            if (startShieldRemaining <= 1e-6 && !crownguardTriggered) {
+              startShieldRemaining = 0;
+              crownguardTriggered = true;
+              bonusAP += crownguardPostAP;
+            }
+          }
           remDmg -= absorbed;
         }
 
@@ -442,6 +464,7 @@ export function simulateTankCombat(
           totalRawAbsorbed += rawStepDamage * surviveRatio;
           hp = 0;
           shield = 0;
+          startShieldRemaining = 0;
           alive = false;
           survivalSeconds = +(t - TICK_DT * (1 - surviveRatio)).toFixed(2);
         } else {
@@ -560,10 +583,9 @@ function isValidTankCombo(
 ): boolean {
   let radCount = 0;
   let artCount = 0;
-  const counts = new Map<string, number>();
-  const uniqueFamilies = new Set<string>();
+  const len = combo.length;
 
-  for (let i = 0; i < combo.length; i++) {
+  for (let i = 0; i < len; i++) {
     const item = combo[i];
     if (item.tier === 'radiant') {
       radCount++;
@@ -573,17 +595,54 @@ function isValidTankCombo(
       if (artCount > maxArtifact) return false;
     }
 
-    if (item.unique) {
-      const fam = item.baseItemId ?? item.id;
-      if (uniqueFamilies.has(fam)) return false;
-      uniqueFamilies.add(fam);
+    const famI = item.unique ? (item.baseItemId ?? item.id) : '';
+    for (let j = i + 1; j < len; j++) {
+      const other = combo[j];
+      if (item.id === other.id && (item.unique || !allowDuplicateNonUnique)) {
+        return false;
+      }
+      if (item.unique && other.unique && famI === (other.baseItemId ?? other.id)) {
+        return false;
+      }
     }
-
-    const next = (counts.get(item.id) ?? 0) + 1;
-    if (next > 1 && (item.unique || !allowDuplicateNonUnique)) return false;
-    counts.set(item.id, next);
   }
   return true;
+}
+
+export function isTankBuildAllowedByOptions(
+  combo: TankItemDefinition[],
+  allTankItems: TankItemDefinition[],
+  options: {
+    lockedItemIds: string[];
+    requireUtility: boolean;
+    allowDuplicateNonUnique: boolean;
+    poolMode?: ItemPoolMode;
+    unlimitedSpecial?: boolean;
+  }
+): boolean {
+  if (combo.length !== 3) return false;
+  const itemMap = new Map(allTankItems.map((i) => [i.id, i]));
+  const lockedItems = options.lockedItemIds
+    .slice(0, 3)
+    .map((id) => itemMap.get(id))
+    .filter((i): i is TankItemDefinition => Boolean(i));
+
+  const remaining = [...combo];
+  for (const req of lockedItems) {
+    const idx = remaining.findIndex((x) => x.id === req.id);
+    if (idx < 0) return false;
+    remaining.splice(idx, 1);
+  }
+
+  if (options.requireUtility && !combo.some((i) => i.isUtility)) return false;
+
+  const poolMode: ItemPoolMode = options.poolMode ?? 'standard';
+  const { maxRadiant, maxArtifact } = resolveTankQuotas(
+    poolMode,
+    Boolean(options.unlimitedSpecial),
+    lockedItems
+  );
+  return isValidTankCombo(combo, options.allowDuplicateNonUnique, maxRadiant, maxArtifact);
 }
 
 export function rankAllTankBuilds(
@@ -802,9 +861,11 @@ export function rankAllTankBuilds(
           ? '全装混搭承伤天花板'
           : '总有效承伤天花板';
 
-  if (topBuilds[0]) {
-    if (!tryPush('top1', '理论最硬', topTankSub, '#f5c86b', topBuilds[0]) && topBuilds[1]) {
-      tryPush('top1', '最强紧咬', '仅次热门的极限肉装', '#f5c86b', topBuilds[1]);
+  if (scored.length > 0) {
+    const firstBuild = topBuilds[0] ?? toRanked(scored[0].combo, 1);
+    if (!tryPush('top1', '理论最硬', topTankSub, '#f5c86b', firstBuild) && scored.length > 1) {
+      const secondBuild = topBuilds[1] ?? toRanked(scored[1].combo, 2);
+      tryPush('top1', '最强紧咬', '仅次热门的极限肉装', '#f5c86b', secondBuild);
     }
   }
 

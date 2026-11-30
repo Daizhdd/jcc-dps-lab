@@ -216,7 +216,8 @@ export function simulateCombat(
   let skillBuffRemaining = 0;
   let castRemaining = 0;
   let manaLockRemaining = 0;
-  let attackCooldown = 0;
+  // 初始化为 TICK_DT，使第 1 帧 (t=0.05s) 恰好首次平 A，之后按亚帧余量结转消除高攻速阶梯
+  let attackCooldown = TICK_DT;
   let sunderActive = ctx.allySunder;
   let shredActive = ctx.allyShred;
   let burnRemaining = 0;
@@ -235,6 +236,7 @@ export function simulateCombat(
   let attackCount = 0;
   let castCount = 0;
   let burst8sDamage = 0;
+  let prevSampleDamage = 0;
   const initAS = lockAS > 0 ? lockAS : Math.min(MAX_AS, Math.max(0.2, baseAS * (1 + bonusASPercent)));
   let peakAS = initAS;
 
@@ -286,13 +288,18 @@ export function simulateCombat(
   for (let step = 1; step <= totalSteps; step++) {
     const t = step * TICK_DT;
 
-    // 计时器衰减
+    // 计时器衰减（非施法期间允许 attackCooldown 保留负的亚帧余量，避免高攻速按 0.05s 量化阶梯）
     if (nashorRemaining > 0) nashorRemaining = Math.max(0, nashorRemaining - TICK_DT);
     if (skillBuffRemaining > 0) skillBuffRemaining = Math.max(0, skillBuffRemaining - TICK_DT);
-    if (castRemaining > 0) castRemaining = Math.max(0, castRemaining - TICK_DT);
     if (manaLockRemaining > 0) manaLockRemaining = Math.max(0, manaLockRemaining - TICK_DT);
-    if (attackCooldown > 0) attackCooldown = Math.max(0, attackCooldown - TICK_DT);
     if (blightingCooldown > 0) blightingCooldown = Math.max(0, blightingCooldown - TICK_DT);
+
+    if (castRemaining > 0) {
+      castRemaining = Math.max(0, castRemaining - TICK_DT);
+      attackCooldown = Math.max(0, attackCooldown - TICK_DT);
+    } else {
+      attackCooldown -= TICK_DT;
+    }
 
     // 自然回蓝 & 魔蕴爆发回蓝
     if (manaPerSec > 0 && manaLockRemaining <= 1e-6) {
@@ -368,7 +375,8 @@ export function simulateCombat(
       mana = Math.min(effectiveMaxMana, blueManaRefund + innateCastManaRefund);
       castRemaining = hero.castTime;
       manaLockRemaining = Math.max(hero.castTime, hero.manaLock);
-      attackCooldown = Math.max(attackCooldown, hero.castTime);
+      // 施法期间重置攻击冷却下限（不保留施法前的负余量）
+      attackCooldown = Math.max(0, attackCooldown, hero.castTime);
 
       // 魔蕴：首次施法触发 5 秒 100 蓝
       if (castCount === 1 && manazaneTotal > 0 && manazaneDuration > 0) {
@@ -408,9 +416,9 @@ export function simulateCombat(
         triggerBlighting(targets);
       }
     } else if (castRemaining <= 1e-6 && attackCooldown <= 1e-6) {
-      // 执行一次普攻
+      // 执行一次普攻（将亚帧余量结转进下一次间隔：+= 1 / currentAS，彻底消除 4.00~4.99 攻速阶梯）
       attackCount += 1;
-      attackCooldown = 1 / currentAS;
+      attackCooldown = Math.max(-TICK_DT, attackCooldown) + 1 / currentAS;
 
       if (armorSunder > 0) sunderActive = true;
       if (burnOnAttack && burnRate > 0) burnRemaining = 5.0;
@@ -485,12 +493,14 @@ export function simulateCombat(
       burst8sDamage = totalNow;
     }
 
-    // 每 0.5 秒记录一个时间轴采样点，图表顺滑且体积小
+    // 每 0.5 秒记录一个时间轴采样点；dps 为该 0.5 秒窗口的真实瞬时 DPS，清晰展现爆发窗口
     if (recordTimeline && step % 10 === 0) {
+      const windowDps = Math.round((totalNow - prevSampleDamage) / 0.5);
+      prevSampleDamage = totalNow;
       timeline.push({
         time: +(t).toFixed(1),
         cumulativeDamage: Math.round(totalNow),
-        dps: Math.round(totalNow / t),
+        dps: windowDps,
         currentAS: +currentAS.toFixed(2),
         currentAP: Math.round(currentAP),
       });

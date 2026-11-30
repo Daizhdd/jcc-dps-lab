@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
@@ -22,11 +22,14 @@ import {
   TANK_ITEM_MAP,
 } from './data/tankItems.ts';
 import { DEFAULT_COMBAT_CONTEXT, SAMPLE_HEROES, SEASON_META } from './data/heroes.ts';
-import { diagnoseBuild, rankAllBuilds } from './engine/optimizer.ts';
+import { diagnoseBuild, isBuildAllowedByOptions, rankAllBuilds } from './engine/optimizer.ts';
+import { simulateCombat } from './engine/simulator.ts';
 import {
   DEFAULT_TANK_CONTEXT,
   diagnoseTankBuild,
+  isTankBuildAllowedByOptions,
   rankAllTankBuilds,
+  simulateTankCombat,
   type RankedTankBuild,
   type TankCombatContext,
 } from './engine/tankSimulator.ts';
@@ -38,11 +41,16 @@ import type {
   RankedBuild,
   StarLevel,
 } from './engine/types.ts';
+import type { WorkerRequest, WorkerResponse } from './workers/optimizerWorker.ts';
 import { BrandLogo } from './components/BrandLogo.tsx';
 import { DpsChart, type ChartSeries } from './components/DpsChart.tsx';
 import { HeroAvatar } from './components/HeroAvatar.tsx';
 import { HeroGallery } from './components/HeroGallery.tsx';
 import { ItemBadge } from './components/ItemBadge.tsx';
+
+function sortedKey(ids: readonly string[]): string {
+  return [...ids].sort().join('|');
+}
 
 export function App() {
   const [view, setView] = useState<'gallery' | 'detail'>('gallery');
@@ -57,14 +65,22 @@ export function App() {
   const [lockedIds, setLockedIds] = useState<string[]>([]);
   const [requireSustain, setRequireSustain] = useState<boolean>(false);
   const [allowDuplicate, setAllowDuplicate] = useState<boolean>(true);
-  const [customDpsBuild, setCustomDpsBuild] = useState<RankedBuild | null>(null);
+  const [customDpsItemIds, setCustomDpsItemIds] = useState<[string, string, string] | null>(null);
 
   // 坦克模式状态
   const [tankCtx, setTankCtx] = useState<TankCombatContext>(DEFAULT_TANK_CONTEXT);
   const [lockedTankIds, setLockedTankIds] = useState<string[]>([]);
   const [requireUtility, setRequireUtility] = useState<boolean>(false);
   const [allowTankDuplicate, setAllowTankDuplicate] = useState<boolean>(false);
-  const [customTankBuild, setCustomTankBuild] = useState<RankedTankBuild | null>(null);
+  const [customTankItemIds, setCustomTankItemIds] = useState<[string, string, string] | null>(null);
+
+  // 异步 Web Worker 演算结果，避免大装备池阻塞主线程滑块拖动
+  const [dpsOpt, setDpsOpt] = useState<ReturnType<typeof rankAllBuilds> | null>(null);
+  const [tankOpt, setTankOpt] = useState<ReturnType<typeof rankAllTankBuilds> | null>(null);
+  const [isComputing, setIsComputing] = useState<boolean>(false);
+  const workerRef = useRef<Worker | null>(null);
+  const reqIdRef = useRef<number>(0);
+  const inFlightHeavyRef = useRef<boolean>(false);
 
   // 装备池模式（普通成装 / 含光明装 / 含奥恩神器 / 全混搭）
   const [poolMode, setPoolMode] = useState<ItemPoolMode>('standard');
@@ -79,8 +95,8 @@ export function App() {
 
   const handleSelectPoolMode = (mode: ItemPoolMode) => {
     setPoolMode(mode);
-    setCustomDpsBuild(null);
-    setCustomTankBuild(null);
+    setCustomDpsItemIds(null);
+    setCustomTankItemIds(null);
     if (mode === 'radiant') setPickerTab('radiant');
     else if (mode === 'artifact') setPickerTab('artifact');
     else if (mode === 'standard') setPickerTab('standard');
@@ -120,8 +136,8 @@ export function App() {
     setDetailMode(isTank ? 'tank' : 'dps');
     setLockedIds([]);
     setLockedTankIds([]);
-    setCustomDpsBuild(null);
-    setCustomTankBuild(null);
+    setCustomDpsItemIds(null);
+    setCustomTankItemIds(null);
     setActiveSlotKey('top1');
     setShowWorkbench(false);
     setCtx((prev) => ({ ...prev, skillTargets: h.defaultSkillTargets }));
@@ -132,8 +148,8 @@ export function App() {
   const handleSwitchMode = (mode: 'dps' | 'tank') => {
     setDetailMode(mode);
     setActiveSlotKey('top1');
-    setCustomDpsBuild(null);
-    setCustomTankBuild(null);
+    setCustomDpsItemIds(null);
+    setCustomTankItemIds(null);
   };
 
   const updateHeroField = <K extends keyof HeroDefinition>(
@@ -141,7 +157,7 @@ export function App() {
     value: HeroDefinition[K]
   ) => {
     setHeroes((prev) =>
-      prev.map((h) => (h.id === hero.id ? { ...h, [key]: value } : h))
+      prev.map((h) => (h.id === baseHero.id ? { ...h, [key]: value } : h))
     );
   };
 
@@ -151,12 +167,31 @@ export function App() {
   ) => {
     const next: [number, number, number] = [...hero[key]];
     next[star - 1] = val;
+
+    // 多形态英雄编辑技能基伤时，精准写入当前选中的形态（避免被 activeVariant.skillBaseDamage 遮蔽或误改默认形态）
+    if (key === 'skillBaseDamage' && activeVariant && baseHero.variants?.length) {
+      const isDefaultVariant = activeVariant.id === baseHero.variants[0].id;
+      setHeroes((prev) =>
+        prev.map((h) => {
+          if (h.id !== baseHero.id) return h;
+          return {
+            ...h,
+            ...(isDefaultVariant ? { skillBaseDamage: next } : {}),
+            variants: h.variants?.map((v) =>
+              v.id === activeVariant.id ? { ...v, skillBaseDamage: next } : v
+            ),
+          };
+        })
+      );
+      return;
+    }
+
     updateHeroField(key, next);
   };
 
   const toggleLockItem = (id: string) => {
     if (detailMode === 'tank') {
-      setCustomTankBuild(null);
+      setCustomTankItemIds(null);
       setLockedTankIds((prev) => {
         const idx = prev.indexOf(id);
         if (idx >= 0) {
@@ -177,7 +212,7 @@ export function App() {
       return;
     }
 
-    setCustomDpsBuild(null);
+    setCustomDpsItemIds(null);
     setLockedIds((prev) => {
       const idx = prev.indexOf(id);
       if (idx >= 0) {
@@ -197,19 +232,175 @@ export function App() {
     });
   };
 
-  const dpsOpt = useMemo(() => {
-    if (view !== 'detail' || detailMode !== 'dps') return null;
-    return rankAllBuilds(hero, star, ALL_DPS_ITEMS, ctx, {
+  useEffect(() => {
+    return () => {
+      workerRef.current?.terminate();
+      workerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (view !== 'detail') return;
+
+    const isHeavy =
+      poolMode === 'all' ||
+      unlimitedSpecial ||
+      (poolMode !== 'standard' && (detailMode === 'tank' ? tankCtx.duration : ctx.duration) >= 20);
+    const delayMs = isHeavy ? 75 : 0;
+
+    const dispatch = () => {
+      const reqId = ++reqIdRef.current;
+
+      if (typeof Worker === 'undefined') {
+        if (detailMode === 'dps') {
+          setDpsOpt(
+            rankAllBuilds(hero, star, ALL_DPS_ITEMS, ctx, {
+              lockedItemIds: lockedIds,
+              requireSustain,
+              allowDuplicateNonUnique: allowDuplicate,
+              poolMode,
+              unlimitedSpecial,
+              topN: 15,
+            })
+          );
+        } else {
+          setTankOpt(
+            rankAllTankBuilds(hero, star, ALL_TANK_ITEMS, tankCtx, {
+              lockedItemIds: lockedTankIds,
+              requireUtility,
+              allowDuplicateNonUnique: allowTankDuplicate,
+              poolMode,
+              unlimitedSpecial,
+              topN: 15,
+            })
+          );
+        }
+        setIsComputing(false);
+        return;
+      }
+
+      // 若后台正在跑上一个陈旧的重型演算，直接中断重建以优先响应最新滑块值
+      if (inFlightHeavyRef.current && workerRef.current) {
+        workerRef.current.terminate();
+        workerRef.current = null;
+        inFlightHeavyRef.current = false;
+      }
+
+      if (!workerRef.current) {
+        const w = new Worker(new URL('./workers/optimizerWorker.ts', import.meta.url), {
+          type: 'module',
+        });
+        w.onmessage = (event: MessageEvent<WorkerResponse>) => {
+          const res = event.data;
+          if (res.reqId !== reqIdRef.current) return;
+          inFlightHeavyRef.current = false;
+          setIsComputing(false);
+          if (res.mode === 'dps') {
+            setDpsOpt(res.result);
+          } else {
+            setTankOpt(res.result);
+          }
+        };
+        workerRef.current = w;
+      }
+
+      setIsComputing(true);
+      inFlightHeavyRef.current = isHeavy;
+
+      const payload: WorkerRequest =
+        detailMode === 'dps'
+          ? {
+              reqId,
+              mode: 'dps',
+              hero,
+              star,
+              ctx,
+              options: {
+                lockedItemIds: lockedIds,
+                requireSustain,
+                allowDuplicateNonUnique: allowDuplicate,
+                poolMode,
+                unlimitedSpecial,
+                topN: 15,
+              },
+            }
+          : {
+              reqId,
+              mode: 'tank',
+              hero,
+              star,
+              tankCtx,
+              options: {
+                lockedItemIds: lockedTankIds,
+                requireUtility,
+                allowDuplicateNonUnique: allowTankDuplicate,
+                poolMode,
+                unlimitedSpecial,
+                topN: 15,
+              },
+            };
+
+      workerRef.current.postMessage(payload);
+    };
+
+    if (delayMs === 0) {
+      dispatch();
+      return;
+    }
+
+    setIsComputing(true);
+    const timer = window.setTimeout(dispatch, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [
+    view,
+    detailMode,
+    hero,
+    star,
+    ctx,
+    lockedIds,
+    requireSustain,
+    allowDuplicate,
+    tankCtx,
+    lockedTankIds,
+    requireUtility,
+    allowTankDuplicate,
+    poolMode,
+    unlimitedSpecial,
+  ]);
+
+  // 自选对比套始终按当前英雄/星级/场景实时重算，并严格校验是否满足当前配额/锁装/筛选约束
+  const customDpsBuild = useMemo<RankedBuild | null>(() => {
+    if (!customDpsItemIds || !dpsOpt) return null;
+    const items = customDpsItemIds.map((id) => ITEM_MAP[id]).filter(Boolean);
+    if (items.length !== 3) return null;
+    const allowed = isBuildAllowedByOptions(items, ALL_DPS_ITEMS, {
       lockedItemIds: lockedIds,
       requireSustain,
       allowDuplicateNonUnique: allowDuplicate,
       poolMode,
       unlimitedSpecial,
-      topN: 15,
     });
+    if (!allowed) return null;
+
+    const sim = simulateCombat(hero, star, items, ctx, true);
+    const topDamage = Math.max(
+      1,
+      dpsOpt.topBuilds[0]?.result.totalDamage ?? dpsOpt.popularBuild.result.totalDamage
+    );
+    const popDamage = Math.max(1, dpsOpt.popularBuild.result.totalDamage);
+    const key = sortedKey(customDpsItemIds);
+    const matched = dpsOpt.topBuilds.find((b) => sortedKey(b.itemIds) === key);
+    return {
+      rank: matched?.rank ?? -1,
+      itemIds: customDpsItemIds,
+      result: sim,
+      diffFromTopPercent: +(((sim.totalDamage - topDamage) / topDamage) * 100).toFixed(1),
+      diffFromPopularPercent: +(((sim.totalDamage - popDamage) / popDamage) * 100).toFixed(1),
+      hasSustain: items.some((i) => i.isSustain),
+    };
   }, [
-    view,
-    detailMode,
+    customDpsItemIds,
+    dpsOpt,
     hero,
     star,
     ctx,
@@ -220,19 +411,45 @@ export function App() {
     unlimitedSpecial,
   ]);
 
-  const tankOpt = useMemo(() => {
-    if (view !== 'detail' || detailMode !== 'tank') return null;
-    return rankAllTankBuilds(hero, star, ALL_TANK_ITEMS, tankCtx, {
+  const customTankBuild = useMemo<RankedTankBuild | null>(() => {
+    if (!customTankItemIds || !tankOpt) return null;
+    const items = customTankItemIds.map((id) => TANK_ITEM_MAP[id]).filter(Boolean);
+    if (items.length !== 3) return null;
+    const allowed = isTankBuildAllowedByOptions(items, ALL_TANK_ITEMS, {
       lockedItemIds: lockedTankIds,
       requireUtility,
       allowDuplicateNonUnique: allowTankDuplicate,
       poolMode,
       unlimitedSpecial,
-      topN: 15,
     });
+    if (!allowed) return null;
+
+    const sim = simulateTankCombat(hero, star, items, tankCtx, true);
+    const topEhp = Math.max(
+      1,
+      tankOpt.topBuilds[0]?.result.totalRawDamageAbsorbed ??
+        tankOpt.popularBuild.result.totalRawDamageAbsorbed
+    );
+    const popEhp = Math.max(1, tankOpt.popularBuild.result.totalRawDamageAbsorbed);
+    const key = sortedKey(customTankItemIds);
+    const matched = tankOpt.topBuilds.find((b) => sortedKey(b.itemIds) === key);
+    return {
+      rank: matched?.rank ?? -1,
+      itemIds: customTankItemIds,
+      result: sim,
+      diffFromTopPercent: +(
+        ((sim.totalRawDamageAbsorbed - topEhp) / topEhp) *
+        100
+      ).toFixed(1),
+      diffFromPopularPercent: +(
+        ((sim.totalRawDamageAbsorbed - popEhp) / popEhp) *
+        100
+      ).toFixed(1),
+      hasUtility: items.some((i) => i.isUtility),
+    };
   }, [
-    view,
-    detailMode,
+    customTankItemIds,
+    tankOpt,
     hero,
     star,
     tankCtx,
@@ -242,6 +459,19 @@ export function App() {
     poolMode,
     unlimitedSpecial,
   ]);
+
+  // 当约束切换导致已有自选套不再合法时，及时清理选中状态
+  useEffect(() => {
+    if (customDpsItemIds && dpsOpt && !customDpsBuild) {
+      setCustomDpsItemIds(null);
+    }
+  }, [customDpsItemIds, dpsOpt, customDpsBuild]);
+
+  useEffect(() => {
+    if (customTankItemIds && tankOpt && !customTankBuild) {
+      setCustomTankItemIds(null);
+    }
+  }, [customTankItemIds, tankOpt, customTankBuild]);
 
   const fiveLineups = useMemo(() => {
     if (detailMode === 'tank' && tankOpt) {
@@ -261,21 +491,25 @@ export function App() {
         dpsBuild: null as RankedBuild | null,
       }));
       if (customTankBuild && base.length >= 5) {
-        base[4] = {
-          id: 'custom-slot',
-          slotKey: 'utility',
-          tag: `自选 #${customTankBuild.rank}`,
-          subtitle: '榜单自选肉装对比',
-          color: '#b784f5',
-          dashed: false,
-          itemIds: customTankBuild.itemIds,
-          primaryVal: customTankBuild.result.totalRawDamageAbsorbed,
-          secondaryVal: customTankBuild.result.survivalSeconds,
-          diffFromPopularPercent: customTankBuild.diffFromPopularPercent,
-          timeline: customTankBuild.result.timeline,
-          tankBuild: customTankBuild,
-          dpsBuild: null,
-        };
+        const customKey = sortedKey(customTankBuild.itemIds);
+        const alreadyInFront = base.slice(0, 4).some((l) => sortedKey(l.itemIds) === customKey);
+        if (!alreadyInFront) {
+          base[4] = {
+            id: 'custom-slot',
+            slotKey: 'utility',
+            tag: customTankBuild.rank > 0 ? `自选 #${customTankBuild.rank}` : '自选对比',
+            subtitle: '榜单自选肉装（按当前场景实时重算）',
+            color: '#b784f5',
+            dashed: false,
+            itemIds: customTankBuild.itemIds,
+            primaryVal: customTankBuild.result.totalRawDamageAbsorbed,
+            secondaryVal: customTankBuild.result.survivalSeconds,
+            diffFromPopularPercent: customTankBuild.diffFromPopularPercent,
+            timeline: customTankBuild.result.timeline,
+            tankBuild: customTankBuild,
+            dpsBuild: null,
+          };
+        }
       }
       return base;
     }
@@ -297,21 +531,25 @@ export function App() {
         dpsBuild: f.build,
       }));
       if (customDpsBuild && base.length >= 5) {
-        base[4] = {
-          id: 'custom-slot',
-          slotKey: 'alt',
-          tag: `自选 #${customDpsBuild.rank}`,
-          subtitle: '榜单自选出装对比',
-          color: '#b784f5',
-          dashed: false,
-          itemIds: customDpsBuild.itemIds,
-          primaryVal: customDpsBuild.result.totalDamage,
-          secondaryVal: customDpsBuild.result.burst8sDamage,
-          diffFromPopularPercent: customDpsBuild.diffFromPopularPercent,
-          timeline: customDpsBuild.result.timeline,
-          tankBuild: null,
-          dpsBuild: customDpsBuild,
-        };
+        const customKey = sortedKey(customDpsBuild.itemIds);
+        const alreadyInFront = base.slice(0, 4).some((l) => sortedKey(l.itemIds) === customKey);
+        if (!alreadyInFront) {
+          base[4] = {
+            id: 'custom-slot',
+            slotKey: 'alt',
+            tag: customDpsBuild.rank > 0 ? `自选 #${customDpsBuild.rank}` : '自选对比',
+            subtitle: '榜单自选出装（按当前场景实时重算）',
+            color: '#b784f5',
+            dashed: false,
+            itemIds: customDpsBuild.itemIds,
+            primaryVal: customDpsBuild.result.totalDamage,
+            secondaryVal: customDpsBuild.result.burst8sDamage,
+            diffFromPopularPercent: customDpsBuild.diffFromPopularPercent,
+            timeline: customDpsBuild.result.timeline,
+            tankBuild: null,
+            dpsBuild: customDpsBuild,
+          };
+        }
       }
       return base;
     }
@@ -408,6 +646,10 @@ export function App() {
     ? (tankOpt?.totalEvaluated ?? 0)
     : (dpsOpt?.totalEvaluated ?? 0);
   const elapsedMs = isTankMode ? (tankOpt?.elapsedMs ?? 0) : (dpsOpt?.elapsedMs ?? 0);
+  const hasNoSolution =
+    !isComputing &&
+    ((isTankMode && tankOpt !== null && tankOpt.totalEvaluated === 0) ||
+      (!isTankMode && dpsOpt !== null && dpsOpt.totalEvaluated === 0));
   const topDiffPop = isTankMode
     ? (tankOpt?.topBuilds[0]?.diffFromPopularPercent ?? 0)
     : (dpsOpt?.topBuilds[0]?.diffFromPopularPercent ?? 0);
@@ -501,8 +743,6 @@ export function App() {
                       className={`segmented-item ${star === s ? 'is-active' : ''}`}
                       onClick={() => {
                         setStar(s);
-                        setCustomDpsBuild(null);
-                        setCustomTankBuild(null);
                       }}
                     >
                       {s}星
@@ -539,7 +779,9 @@ export function App() {
                   {isTankMode
                     ? `生命 ${hero.baseHP?.[star - 1] ?? 1400} · 护甲 ${hero.baseArmor ?? 50} · 魔抗 ${hero.baseMR ?? 50} · 法力 ${hero.startMana}/${hero.maxMana}`
                     : `基础攻击 ${hero.baseAD[star - 1]} · 攻速 ${hero.baseAS} · 法力 ${hero.startMana}/${hero.maxMana} · 锁蓝 ${hero.manaLock}s`}
-                  {` · 本地遍历 ${totalEvaluated} 套 (${elapsedMs}ms)`}
+                  {isComputing
+                    ? ' · 后台演算中...'
+                    : ` · 本地遍历 ${totalEvaluated} 套 (${elapsedMs}ms)`}
                 </div>
                 <p className="detail-hero-skill">
                   <strong>{hero.skillName}：</strong>
@@ -557,8 +799,6 @@ export function App() {
                           className={`variant-pill ${v.id === activeVariant.id ? 'is-active' : ''}`}
                           onClick={() => {
                             setSelectedVariantId(v.id);
-                            setCustomDpsBuild(null);
-                            setCustomTankBuild(null);
                           }}
                         >
                           {v.label}
@@ -682,10 +922,10 @@ export function App() {
                       onClick={() => {
                         if (isTankMode) {
                           setLockedTankIds([]);
-                          setCustomTankBuild(null);
+                          setCustomTankItemIds(null);
                         } else {
                           setLockedIds([]);
-                          setCustomDpsBuild(null);
+                          setCustomDpsItemIds(null);
                         }
                       }}
                     >
@@ -815,7 +1055,7 @@ export function App() {
                         className={`switch-item ${requireUtility ? 'is-on' : ''}`}
                         onClick={() => {
                           setRequireUtility((v) => !v);
-                          setCustomTankBuild(null);
+                          setCustomTankItemIds(null);
                         }}
                       >
                         必带功能装 · {requireUtility ? '开' : '关'}
@@ -825,7 +1065,7 @@ export function App() {
                         className={`switch-item ${allowTankDuplicate ? 'is-on' : ''}`}
                         onClick={() => {
                           setAllowTankDuplicate((v) => !v);
-                          setCustomTankBuild(null);
+                          setCustomTankItemIds(null);
                         }}
                       >
                         允许重复肉装 · {allowTankDuplicate ? '开' : '关'}
@@ -836,7 +1076,7 @@ export function App() {
                           className={`switch-item ${unlimitedSpecial ? 'is-on' : ''}`}
                           onClick={() => {
                             setUnlimitedSpecial((v) => !v);
-                            setCustomTankBuild(null);
+                            setCustomTankItemIds(null);
                           }}
                           title="默认贴合真实对局（至多 1 件光明装 / 1 件奥恩神器），开启后可演算 3 光明或 3 神器娱乐极限"
                         >
@@ -978,7 +1218,7 @@ export function App() {
                         className={`switch-item ${requireSustain ? 'is-on' : ''}`}
                         onClick={() => {
                           setRequireSustain((v) => !v);
-                          setCustomDpsBuild(null);
+                          setCustomDpsItemIds(null);
                         }}
                       >
                         必带续航装 · {requireSustain ? '开' : '关'}
@@ -988,7 +1228,7 @@ export function App() {
                         className={`switch-item ${allowDuplicate ? 'is-on' : ''}`}
                         onClick={() => {
                           setAllowDuplicate((v) => !v);
-                          setCustomDpsBuild(null);
+                          setCustomDpsItemIds(null);
                         }}
                       >
                         允许重复装 · {allowDuplicate ? '开' : '关'}
@@ -1022,7 +1262,7 @@ export function App() {
                           className={`switch-item ${unlimitedSpecial ? 'is-on' : ''}`}
                           onClick={() => {
                             setUnlimitedSpecial((v) => !v);
-                            setCustomDpsBuild(null);
+                            setCustomDpsItemIds(null);
                           }}
                           title="默认贴合真实对局（至多 1 件光明装 / 1 件奥恩神器），开启后可演算 3 光明或 3 神器娱乐极限"
                         >
@@ -1255,7 +1495,11 @@ export function App() {
             <div className="stage-top">
               <div>
                 <h2 className="stage-verdict">
-                  {isTankMode ? (
+                  {hasNoSolution ? (
+                    <span className="stat-loss">
+                      当前锁定与筛选条件冲突（0 套合法组合）
+                    </span>
+                  ) : isTankMode ? (
                     topDiffPop > 2 ? (
                       <>
                         理论最硬肉装比常规热门多扛{' '}
@@ -1274,9 +1518,31 @@ export function App() {
                   )}
                 </h2>
                 <p className="stage-verdict-sub">
-                  {isTankMode
-                    ? `${poolModeLabel} · ${tankCtx.attackersCount} 人集火 · ${Math.round(tankCtx.physicalShare * 100)}% 物理 / ${Math.round((1 - tankCtx.physicalShare) * 100)}% 魔法 · 划过曲线查看任意秒存活差距`
-                    : `${poolModeLabel} · ${ctx.duration} 秒木桩 · 目标双抗 ${ctx.targetArmor} · 目标血量 ${ctx.targetHP} · 划过曲线查看任意秒反超节点`}
+                  {hasNoSolution ? (
+                    <>
+                      所锁装备与「{isTankMode ? '必带功能装' : '必带续航装'}」等规则互斥，下方仅保留常规热门基准线参考。{' '}
+                      <button
+                        type="button"
+                        className="ghost-btn"
+                        style={{ marginLeft: 8, padding: '2px 8px' }}
+                        onClick={() => {
+                          if (isTankMode) {
+                            if (requireUtility) setRequireUtility(false);
+                            else setLockedTankIds([]);
+                          } else {
+                            if (requireSustain) setRequireSustain(false);
+                            else setLockedIds([]);
+                          }
+                        }}
+                      >
+                        一键解除冲突
+                      </button>
+                    </>
+                  ) : isTankMode ? (
+                    `${poolModeLabel} · ${tankCtx.attackersCount} 人集火 · ${Math.round(tankCtx.physicalShare * 100)}% 物理 / ${Math.round((1 - tankCtx.physicalShare) * 100)}% 魔法 · 划过曲线查看任意秒存活差距`
+                  ) : (
+                    `${poolModeLabel} · ${ctx.duration} 秒木桩 · 目标双抗 ${ctx.targetArmor} · 目标血量 ${ctx.targetHP} · 划过曲线查看任意秒反超节点`
+                  )}
                 </p>
               </div>
 
@@ -1540,7 +1806,7 @@ export function App() {
 
             {showAllRanks && (
               <div className="rank-table-scroll">
-                <table className="rank-table tabular">
+                <table className={`rank-table tabular ${isComputing ? 'is-computing' : ''}`}>
                   <thead>
                     <tr>
                       <th>排名</th>
@@ -1552,97 +1818,121 @@ export function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {isTankMode && tankOpt
-                      ? tankOpt.topBuilds.map((b, idx) => (
-                          <tr
-                            key={`${b.itemIds.join('-')}-${idx}`}
-                            className={`rank-tr ${
-                              customTankBuild?.itemIds.join('-') === b.itemIds.join('-')
-                                ? 'is-selected'
-                                : ''
-                            }`}
-                            onClick={() => {
-                              setCustomTankBuild(b);
-                              setActiveSlotKey('custom-slot');
-                            }}
-                          >
-                            <td className={`rank-idx ${b.rank <= 3 ? 'is-top' : ''}`}>
-                              #{b.rank}
-                            </td>
-                            <td>
-                              <div className="hero-tile-items" style={{ gap: 10 }}>
-                                {b.itemIds.map((id, i) => (
-                                  <ItemBadge key={`${id}-${i}`} item={TANK_ITEM_MAP[id]} size="sm" />
-                                ))}
-                              </div>
-                            </td>
-                            <td style={{ fontWeight: 700 }}>
-                              {b.result.totalRawDamageAbsorbed.toLocaleString()}
-                            </td>
-                            <td>{b.result.survivalSeconds}s</td>
-                            <td style={{ color: '#a2adbe' }}>
-                              +{b.result.totalShieldAndHeal.toLocaleString()}
-                            </td>
-                            <td
-                              className={
-                                b.diffFromPopularPercent > 0
-                                  ? 'stat-gain'
-                                  : b.diffFromPopularPercent < 0
-                                    ? 'stat-loss'
-                                    : ''
-                              }
+                    {hasNoSolution ? (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: 'center', color: '#a2adbe', padding: '24px 12px' }}>
+                          当前筛选条件下无合法三件套组合，请放宽锁装或取消「{isTankMode ? '必带功能装' : '必带续航装'}」。
+                        </td>
+                      </tr>
+                    ) : isTankMode && tankOpt
+                      ? tankOpt.topBuilds.map((b, idx) => {
+                          const bKey = sortedKey(b.itemIds);
+                          const existingSlot = fiveLineups.find(
+                            (l) => l.id !== 'custom-slot' && sortedKey(l.itemIds) === bKey
+                          );
+                          const isSelectedRow =
+                            activeLineup && sortedKey(activeLineup.itemIds) === bKey;
+                          return (
+                            <tr
+                              key={`${b.itemIds.join('-')}-${idx}`}
+                              className={`rank-tr ${isSelectedRow ? 'is-selected' : ''}`}
+                              onClick={() => {
+                                if (isComputing) return;
+                                if (existingSlot) {
+                                  setActiveSlotKey(existingSlot.id);
+                                } else {
+                                  setCustomTankItemIds(b.itemIds);
+                                  setActiveSlotKey('custom-slot');
+                                }
+                              }}
                             >
-                              {b.diffFromPopularPercent > 0
-                                ? `+${b.diffFromPopularPercent}%`
-                                : `${b.diffFromPopularPercent}%`}
-                            </td>
-                          </tr>
-                        ))
-                      : dpsOpt?.topBuilds.map((b, idx) => (
-                          <tr
-                            key={`${b.itemIds.join('-')}-${idx}`}
-                            className={`rank-tr ${
-                              customDpsBuild?.itemIds.join('-') === b.itemIds.join('-')
-                                ? 'is-selected'
-                                : ''
-                            }`}
-                            onClick={() => {
-                              setCustomDpsBuild(b);
-                              setActiveSlotKey('custom-slot');
-                            }}
-                          >
-                            <td className={`rank-idx ${b.rank <= 3 ? 'is-top' : ''}`}>
-                              #{b.rank}
-                            </td>
-                            <td>
-                              <div className="hero-tile-items" style={{ gap: 10 }}>
-                                {b.itemIds.map((id, i) => (
-                                  <ItemBadge key={`${id}-${i}`} item={ITEM_MAP[id]} size="sm" />
-                                ))}
-                              </div>
-                            </td>
-                            <td style={{ fontWeight: 700 }}>
-                              {b.result.totalDamage.toLocaleString()}
-                            </td>
-                            <td>{b.result.averageDPS}</td>
-                            <td style={{ color: '#a2adbe' }}>
-                              {b.result.burst8sDamage.toLocaleString()}
-                            </td>
-                            <td
-                              className={
-                                b.diffFromPopularPercent > 0
-                                  ? 'stat-gain'
-                                  : b.diffFromPopularPercent < 0
-                                    ? 'stat-loss'
-                                    : ''
-                              }
+                              <td className={`rank-idx ${b.rank <= 3 ? 'is-top' : ''}`}>
+                                #{b.rank}
+                              </td>
+                              <td>
+                                <div className="hero-tile-items" style={{ gap: 10 }}>
+                                  {b.itemIds.map((id, i) => (
+                                    <ItemBadge key={`${id}-${i}`} item={TANK_ITEM_MAP[id]} size="sm" />
+                                  ))}
+                                </div>
+                              </td>
+                              <td style={{ fontWeight: 700 }}>
+                                {b.result.totalRawDamageAbsorbed.toLocaleString()}
+                              </td>
+                              <td>{b.result.survivalSeconds}s</td>
+                              <td style={{ color: '#a2adbe' }}>
+                                +{b.result.totalShieldAndHeal.toLocaleString()}
+                              </td>
+                              <td
+                                className={
+                                  b.diffFromPopularPercent > 0
+                                    ? 'stat-gain'
+                                    : b.diffFromPopularPercent < 0
+                                      ? 'stat-loss'
+                                      : ''
+                                }
+                              >
+                                {b.diffFromPopularPercent > 0
+                                  ? `+${b.diffFromPopularPercent}%`
+                                  : `${b.diffFromPopularPercent}%`}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      : dpsOpt?.topBuilds.map((b, idx) => {
+                          const bKey = sortedKey(b.itemIds);
+                          const existingSlot = fiveLineups.find(
+                            (l) => l.id !== 'custom-slot' && sortedKey(l.itemIds) === bKey
+                          );
+                          const isSelectedRow =
+                            activeLineup && sortedKey(activeLineup.itemIds) === bKey;
+                          return (
+                            <tr
+                              key={`${b.itemIds.join('-')}-${idx}`}
+                              className={`rank-tr ${isSelectedRow ? 'is-selected' : ''}`}
+                              onClick={() => {
+                                if (isComputing) return;
+                                if (existingSlot) {
+                                  setActiveSlotKey(existingSlot.id);
+                                } else {
+                                  setCustomDpsItemIds(b.itemIds);
+                                  setActiveSlotKey('custom-slot');
+                                }
+                              }}
                             >
-                              {b.diffFromPopularPercent > 0
-                                ? `+${b.diffFromPopularPercent}%`
-                                : `${b.diffFromPopularPercent}%`}
-                            </td>
-                          </tr>
-                        ))}
+                              <td className={`rank-idx ${b.rank <= 3 ? 'is-top' : ''}`}>
+                                #{b.rank}
+                              </td>
+                              <td>
+                                <div className="hero-tile-items" style={{ gap: 10 }}>
+                                  {b.itemIds.map((id, i) => (
+                                    <ItemBadge key={`${id}-${i}`} item={ITEM_MAP[id]} size="sm" />
+                                  ))}
+                                </div>
+                              </td>
+                              <td style={{ fontWeight: 700 }}>
+                                {b.result.totalDamage.toLocaleString()}
+                              </td>
+                              <td>{b.result.averageDPS}</td>
+                              <td style={{ color: '#a2adbe' }}>
+                                {b.result.burst8sDamage.toLocaleString()}
+                              </td>
+                              <td
+                                className={
+                                  b.diffFromPopularPercent > 0
+                                    ? 'stat-gain'
+                                    : b.diffFromPopularPercent < 0
+                                      ? 'stat-loss'
+                                      : ''
+                                }
+                              >
+                                {b.diffFromPopularPercent > 0
+                                  ? `+${b.diffFromPopularPercent}%`
+                                  : `${b.diffFromPopularPercent}%`}
+                              </td>
+                            </tr>
+                          );
+                        })}
                   </tbody>
                 </table>
               </div>

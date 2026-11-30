@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { simulateCombat } from '../simulator.ts';
-import { rankAllBuilds } from '../optimizer.ts';
+import { isBuildAllowedByOptions, rankAllBuilds } from '../optimizer.ts';
 import {
   ALL_DPS_ITEMS,
   ARTIFACT_DPS_ITEMS,
@@ -19,6 +19,7 @@ import {
 import { DEFAULT_COMBAT_CONTEXT, SAMPLE_HEROES } from '../../data/heroes.ts';
 import {
   DEFAULT_TANK_CONTEXT,
+  isTankBuildAllowedByOptions,
   rankAllTankBuilds,
   simulateTankCombat,
 } from '../tankSimulator.ts';
@@ -349,5 +350,170 @@ test('大元素使拉克丝在图鉴中收口为单卡，且不同元素形态�
   assert.ok(
     infernoSim20.castCount > infernoBase20.castCount,
     `地狱火拉克丝回蓝加成应提升 20s 施法次数（默认=${infernoBase20.castCount}, 地狱火=${infernoSim20.castCount}）`
+  );
+});
+
+test('高攻速亚帧余量结转：4.00 / 4.50 / 4.99 / 5.00 攻速普攻次数平滑递增无阶梯', () => {
+  const baseHero = SAMPLE_HEROES[0];
+  const runAtAS = (targetAS: number) =>
+    simulateCombat(
+      { ...baseHero, baseAS: 1.0, startMana: 0, maxMana: 99999 },
+      2,
+      [],
+      { ...DEFAULT_COMBAT_CONTEXT, duration: 20, traitASPercent: targetAS - 1.0 },
+      false
+    ).attackCount;
+
+  const c400 = runAtAS(4.0);
+  const c450 = runAtAS(4.5);
+  const c499 = runAtAS(4.99);
+  const c500 = runAtAS(5.0);
+
+  assert.equal(c400, 80, `4.00 AS 20s 应打 80 下，实际 ${c400}`);
+  assert.equal(c450, 90, `4.50 AS 20s 应打 90 下，实际 ${c450}`);
+  assert.ok(
+    c499 >= 99 && c499 <= 100,
+    `4.99 AS 20s 应接近 99~100 下而非卡在 80 下，实际 ${c499}`
+  );
+  assert.equal(c500, 100, `5.00 AS 20s 应打 100 下，实际 ${c500}`);
+});
+
+test('冕卫开局护盾在 8 秒到期时精准清除未耗尽护盾，不再永久承伤', () => {
+  const tankHero = SAMPLE_HEROES.find((h) => h.isTank || h.role?.includes('坦克'))!;
+  const noCastTank = { ...tankHero, startMana: 0, maxMana: 99999 };
+  // 低火力确保第 8 秒前护盾远未打空
+  const lowDpsCtx = { ...DEFAULT_TANK_CONTEXT, duration: 12, incomingDPS: 120 };
+  const res = simulateTankCombat(noCastTank, 3, [TANK_ITEM_MAP.crownguard], lowDpsCtx, true);
+
+  const pt75 = res.timeline.find((p) => p.time === 7.5)!;
+  const pt80 = res.timeline.find((p) => p.time === 8.0)!;
+  assert.ok(
+    pt75.dps - pt80.dps > 500,
+    `第 8 秒冕卫剩余开局盾应立即到期清除（7.5s=${pt75.dps}, 8.0s=${pt80.dps}）`
+  );
+  assert.ok(
+    pt80.dps <= res.finalStats.maxHP,
+    `第 8 秒清盾后剩余有效血量应不高于最大生命值（8.0s=${pt80.dps}, maxHP=${res.finalStats.maxHP}）`
+  );
+});
+
+test('实时 DPS 时间轴记录 0.5 秒区间瞬时 DPS 而非全程累计均值', () => {
+  const apHero = SAMPLE_HEROES.find((h) => !h.isTank && h.archetype === 'ap_caster') ?? SAMPLE_HEROES[0];
+  const res = simulateCombat(
+    apHero,
+    2,
+    [ITEM_MAP.shojin, ITEM_MAP.jeweled_gauntlet, ITEM_MAP.rabadon],
+    DEFAULT_COMBAT_CONTEXT,
+    true
+  );
+  let checkedCastBurst = false;
+  for (let i = 1; i < res.timeline.length; i++) {
+    const prev = res.timeline[i - 1];
+    const curr = res.timeline[i];
+    const expectedWindowDps = Math.round((curr.cumulativeDamage - prev.cumulativeDamage) / 0.5);
+    assert.ok(
+      Math.abs(curr.dps - expectedWindowDps) <= 2,
+      `t=${curr.time}s 窗口瞬时 DPS 应约等于 ${expectedWindowDps}，实际 ${curr.dps}`
+    );
+    if (curr.dps > res.averageDPS * 1.5) {
+      checkedCastBurst = true;
+    }
+  }
+  assert.ok(checkedCastBurst, '瞬时 DPS 曲线应明显捕捉到高于全程平均 DPS 的技能爆发尖峰');
+});
+
+test('当热门出装恰好排第 1 名且 topN=1 时，输出与坦克优化器均不崩溃', () => {
+  const dpsHero = SAMPLE_HEROES.find((h) => !h.isTank)!;
+  const firstRun = rankAllBuilds(dpsHero, 2, CORE_ITEMS, DEFAULT_COMBAT_CONTEXT, {
+    lockedItemIds: [],
+    requireSustain: false,
+    allowDuplicateNonUnique: true,
+    topN: 1,
+  });
+  const top1Hero = { ...dpsHero, popularBuildIds: firstRun.topBuilds[0].itemIds };
+  const secondRun = rankAllBuilds(top1Hero, 2, CORE_ITEMS, DEFAULT_COMBAT_CONTEXT, {
+    lockedItemIds: [],
+    requireSustain: false,
+    allowDuplicateNonUnique: true,
+    topN: 1,
+  });
+  assert.equal(secondRun.featuredBuilds.length, 5, '热门即第 1 且 topN=1 时仍应安全返回 5 套精选');
+
+  const tankHero = SAMPLE_HEROES.find((h) => h.isTank || h.role?.includes('坦克'))!;
+  const tankFirst = rankAllTankBuilds(tankHero, 2, TANK_ITEMS, DEFAULT_TANK_CONTEXT, {
+    lockedItemIds: [],
+    requireUtility: false,
+    allowDuplicateNonUnique: false,
+    topN: 1,
+  });
+  const top1Tank = { ...tankHero, popularBuildIds: tankFirst.topBuilds[0].itemIds };
+  const tankSecond = rankAllTankBuilds(top1Tank, 2, TANK_ITEMS, DEFAULT_TANK_CONTEXT, {
+    lockedItemIds: [],
+    requireUtility: false,
+    allowDuplicateNonUnique: false,
+    topN: 1,
+  });
+  assert.equal(tankSecond.featuredBuilds.length, 5, '坦克热门即第 1 且 topN=1 时仍应安全返回 5 套精选');
+});
+
+test('冕卫开局护盾提前被打穿时立即触发 +25 法强，无需等到第 8 秒', () => {
+  const tankHero = SAMPLE_HEROES.find((h) => h.isTank || h.role?.includes('坦克'))!;
+  const noCastTank = { ...tankHero, startMana: 0, maxMana: 99999 };
+  // 高压火力确保第 6 秒前打穿开局 30% 护盾
+  const highDpsCtx = { ...DEFAULT_TANK_CONTEXT, duration: 12, incomingDPS: 1600 };
+  const res = simulateTankCombat(noCastTank, 3, [TANK_ITEM_MAP.crownguard], highDpsCtx, true);
+
+  const pt60 = res.timeline.find((p) => p.time === 6.0)!;
+  assert.equal(
+    pt60.currentAP,
+    145,
+    `第 6 秒盾已被打穿，法强应立即触发 +25 达到 145，实际 ${pt60.currentAP}`
+  );
+});
+
+test('自选套约束校验器严格拦截关闭不限件数后的超配额组合', () => {
+  const tripleRadiant = [
+    ITEM_MAP.rad_rabadon,
+    ITEM_MAP.rad_jeweled_gauntlet,
+    ITEM_MAP.rad_giant_slayer,
+  ];
+  assert.equal(
+    isBuildAllowedByOptions(tripleRadiant, ALL_DPS_ITEMS, {
+      lockedItemIds: [],
+      requireSustain: false,
+      allowDuplicateNonUnique: true,
+      poolMode: 'all',
+      unlimitedSpecial: true,
+    }),
+    true,
+    '开启不限件数时三光明套应合法'
+  );
+  assert.equal(
+    isBuildAllowedByOptions(tripleRadiant, ALL_DPS_ITEMS, {
+      lockedItemIds: [],
+      requireSustain: false,
+      allowDuplicateNonUnique: true,
+      poolMode: 'all',
+      unlimitedSpecial: false,
+    }),
+    false,
+    '关闭不限件数后三光明套必须被判定非法'
+  );
+
+  const tripleRadiantTank = [
+    TANK_ITEM_MAP.rad_warmogs,
+    TANK_ITEM_MAP.rad_gargoyle,
+    TANK_ITEM_MAP.rad_dragon_claw,
+  ];
+  assert.equal(
+    isTankBuildAllowedByOptions(tripleRadiantTank, ALL_TANK_ITEMS, {
+      lockedItemIds: [],
+      requireUtility: false,
+      allowDuplicateNonUnique: false,
+      poolMode: 'all',
+      unlimitedSpecial: false,
+    }),
+    false,
+    '关闭不限件数后坦克三光明套必须被判定非法'
   );
 });

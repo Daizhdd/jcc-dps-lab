@@ -76,10 +76,9 @@ function isValidCombo(
 ): boolean {
   let radCount = 0;
   let artCount = 0;
-  const idCounts = new Map<string, number>();
-  const uniqueFamilies = new Set<string>();
+  const len = combo.length;
 
-  for (let i = 0; i < combo.length; i++) {
+  for (let i = 0; i < len; i++) {
     const item = combo[i];
     if (item.tier === 'radiant') {
       radCount++;
@@ -89,21 +88,52 @@ function isValidCombo(
       if (artCount > maxArtifact) return false;
     }
 
-    if (item.unique) {
-      const fam = item.baseItemId ?? item.id;
-      if (uniqueFamilies.has(fam)) return false;
-      uniqueFamilies.add(fam);
-    }
-
-    const next = (idCounts.get(item.id) ?? 0) + 1;
-    if (next > 1) {
-      if (item.unique || !allowDuplicateNonUnique) {
+    const famI = item.unique ? (item.baseItemId ?? item.id) : '';
+    for (let j = i + 1; j < len; j++) {
+      const other = combo[j];
+      if (item.id === other.id && (item.unique || !allowDuplicateNonUnique)) {
+        return false;
+      }
+      if (item.unique && other.unique && famI === (other.baseItemId ?? other.id)) {
         return false;
       }
     }
-    idCounts.set(item.id, next);
   }
   return true;
+}
+
+/**
+ * 校验任意三件套是否满足当前锁装、续航开关、重复规则与品阶配额（供 UI 实时校验自选套合法性）
+ */
+export function isBuildAllowedByOptions(
+  combo: ItemDefinition[],
+  allItems: ItemDefinition[],
+  options: OptimizeOptions
+): boolean {
+  if (combo.length !== 3) return false;
+  const itemMap = new Map(allItems.map((i) => [i.id, i]));
+  const lockedItems = options.lockedItemIds
+    .slice(0, 3)
+    .map((id) => itemMap.get(id))
+    .filter((i): i is ItemDefinition => Boolean(i));
+
+  // 检查是否包含全部锁定装备（考虑同一件装锁多次的情况）
+  const remaining = [...combo];
+  for (const req of lockedItems) {
+    const idx = remaining.findIndex((x) => x.id === req.id);
+    if (idx < 0) return false;
+    remaining.splice(idx, 1);
+  }
+
+  if (options.requireSustain && !combo.some((i) => i.isSustain)) return false;
+
+  const poolMode: ItemPoolMode = options.poolMode ?? 'standard';
+  const { maxRadiant, maxArtifact } = resolveTierQuotas(
+    poolMode,
+    Boolean(options.unlimitedSpecial),
+    lockedItems
+  );
+  return isValidCombo(combo, options.allowDuplicateNonUnique, maxRadiant, maxArtifact);
 }
 
 /**
@@ -313,9 +343,11 @@ export function rankAllBuilds(
   if (scored.length > 0) {
     const top1Key = comboKey(scored[0].combo.map((i) => i.id));
     if (!usedKeys.has(top1Key)) {
-      tryPush('top1', '理论巅峰', topSubtitle, '#f5c86b', topBuilds[0]);
+      const firstBuild = topBuilds[0] ?? toRanked(scored[0].combo, 1);
+      tryPush('top1', '理论巅峰', topSubtitle, '#f5c86b', firstBuild);
     } else if (scored.length > 1) {
-      tryPush('top1', '最强紧咬', '仅次于热门的极限方案', '#f5c86b', topBuilds[1]);
+      const secondBuild = topBuilds[1] ?? toRanked(scored[1].combo, 2);
+      tryPush('top1', '最强紧咬', '仅次于热门的极限方案', '#f5c86b', secondBuild);
     }
   }
 
